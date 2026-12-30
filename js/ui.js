@@ -17,6 +17,8 @@ export const mmss = s => `${s < 0 ? '+' : ''}${Math.floor(Math.abs(s) / 60)}:${S
 export const nice = (k, o = { weekday: 'short', day: 'numeric', month: 'short' }) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12).toLocaleDateString('en-GB', o); };
 
 const P = {
+  cup: '<path d="M5 8h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 9h1.500a2.500 2.500 0 0 1 0 5H16M8 3v2M12 3v2"/>', glass: '<path d="M6 8h12l-1.500 12h-9zM12 8l2-5h3M7 13h10"/>', apple: '<path d="M12 8c-2-2-7-1.500-7 4 0 4 2.500 8 5 8 1 0 1.200-.5 2-.5s1 .5 2 .5c2.500 0 5-4 5-8 0-5.500-5-6-7-4zM12 8c0-2 1-4 3-5"/>', leaf: '<path d="M5 19c0-9 5-14 15-14 0 10-5 14-11 14-2 0-3-1-4-2M5 19c2-5 5-8 10-10"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>', cal: '<path d="M4 6h16v14H4zM4 11h16M8 3v4M16 3v4"/>', bulb: '<path d="M9 17c0-3-3-4-3-8a6 6 0 0 1 12 0c0 4-3 5-3 8zM10 20.500h4"/>',
   bar: '<path d="M2 12h20M6 6v12M9 8v8M15 8v8M18 6v12"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', food: '<path d="M4 11h16a8 8 0 0 1-16 0ZM8 3v4M12 3v4M16 3v4M9 20h6"/>',
   chart: '<path d="M4 4v16h16M8 14l4-4 3 3 5-6"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>', left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>', down: '<path d="M5 9l7 7 7-7"/>', up: '<path d="M5 15l7-7 7 7"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
@@ -51,9 +53,9 @@ export function sheet(title, body, { cls = '', closed } = {}) {
   el.setAttribute('aria-label', title);
   const set = (b, t = title) => {
     const at = el.contains(document.activeElement) && document.activeElement, key = at && Object.entries(at.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
-    const y = $('.sheet-body', el)?.scrollTop ?? 0;
+    const y = $('.sheet-body', el)?.scrollTop ?? 0, xs = $$('.chips', box).map(c => c.scrollLeft);
     paint(box, html`<header><h2>${t}</h2><button class="round" data-do="close" aria-label="Close">${icon('x')}</button></header><div class="sheet-body">${b}</div>`);
-    $('.sheet-body', el).scrollTop = y;
+    $('.sheet-body', el).scrollTop = y; $$('.chips', box).forEach((c, i) => { if (xs[i]) c.scrollLeft = xs[i]; });
     if (at) (key && $(key, el) || el).focus({ preventScroll: true });                                         // redrawing keeps the keyboard where it was
   };
   set(body); el.tabIndex = -1; document.body.append(el); el.showModal(); el.focus({ preventScroll: true });

@@ -1,4 +1,4 @@
-import { S, weights, trended, plannedKg, endDay, day, eaten, weeklySets, sessions, liftOpt, toUnit, unit, average, savePhoto, dropPhoto, uid, refresh, doneThisWeek } from './state.js';
+import { S, tracks, weights, trended, plannedKg, endDay, day, eaten, weeklySets, sessions, liftOpt, toUnit, unit, average, savePhoto, dropPhoto, uid, refresh, doneThisWeek } from './state.js';
 import { dayKey, addDays, diffDays, weekOf, fromKey, round, clamp, isWork, e1rm, loadOf, weeklyRate, mean } from './calc.js';
 import { html, icon, on, sheet, toast, $, $$, n, n1, nice, signed } from './ui.js';
 import { timeChart, spark } from './chart.js';
@@ -42,13 +42,13 @@ function strength() {
     ${best.length ? html`<section class="card"><h2>Latest records</h2><div class="list">${best.map(b => html`<div class="row">${icon('trophy')}<span class="grow">${b.id}<small>${b.s.pr[0]}, ${nice(b.w.day, { day: 'numeric', month: 'short' })}</small></span><span class="num">${b.s.kg ? n(toUnit(b.s.kg), 1) : 'BW'} × ${b.s.reps}</span></div>`)}</div></section>` : ''}`;
 }
 function habits() {
-  const first = [...S.days.keys()].sort()[0]; if (!first) return html`<p class="card empty">Log food, steps or sleep and your averages show here.</p>`;
+  const first = [...S.days.keys()].sort()[0]; if (!first) return html`<p class="card empty">Log your food and your averages show here.</p>`;
   const [from, to] = span(first), days = Array.from({ length: diffDays(from, to) + 1 }, (_, i) => addDays(from, i)), c = S.cfg;
   // Today is still going, so it is drawn but not judged. Last night's sleep is finished, so that counts.
   const block = (title, get, goal, color, fmt, say, live = true) => { const pts = days.map(d => ({ day: d, v: get(d) || 0 })).filter(p => p.v > 0); if (!pts.length) return ''; const past = pts.filter(p => p.day < to), use = live && past.length ? past : pts, avg = mean(use.map(p => p.v)), hits = use.filter(p => p.v >= goal).length; return html`<section class="card"><header><div><h2>${title}</h2><small>${say(hits, use.length, use)}</small></div><div style="text-align:right"><span class="mid">${fmt(avg)}</span><br><small>average</small></div></header>${timeChart({ from, to, cols: { name: title, color: `var(${color})`, points: pts }, ref: { name: `Target ${fmt(goal)}`, v: goal }, zero: true, height: 150, fmt, label: `${title} by day` })}</section>`; };
   const at = (h, d) => `At or above target on ${h} of ${d} days`;
   return html`${c.hide.kcal ? '' : block('Calories', d => day(d).skip ? 0 : eaten(d).k, c.kcal, '--food', v => n(v), (h, d, use) => `Within 10% of target on ${use.filter(p => Math.abs(p.v - c.kcal) <= c.kcal * 0.1).length} of ${d} days`)}
-    ${block('Protein, g', d => day(d).skip ? 0 : eaten(d).p, c.protein, '--food', v => n(v), at)}${block('Steps', d => day(d).steps, c.steps, '--steps', v => n(v), at)}${block('Sleep, hours', d => day(d).sleep, c.sleep, '--sleep', v => n(v, 1), at, false)}${block('Water, litres', d => (day(d).water ?? 0) / 1000, c.water / 1000, '--water', v => n(v, 1), at)}`;
+    ${block('Protein, g', d => day(d).skip ? 0 : eaten(d).p, c.protein, '--food', v => n(v), at)}${tracks('steps') ? block('Steps', d => day(d).steps, c.steps, '--steps', v => n(v), at) : ''}${tracks('sleep') ? block('Sleep, hours', d => day(d).sleep, c.sleep, '--sleep', v => n(v, 1), at, false) : ''}${block('Water, litres', d => (day(d).water ?? 0) / 1000, c.water / 1000, '--water', v => n(v, 1), at)}`;
 }
 
 /* ---------- photos: only ever on this phone ---------- */

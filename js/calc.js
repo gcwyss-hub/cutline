@@ -63,12 +63,17 @@ export const isWork = s => s.done && s.t !== 'w' && s.reps > 0;
 
 // Double progression. Weights are in whatever unit the lifter uses; `step` is the smallest jump available.
 // Returns a target for each set and the reason in plain words.
-export function setTargets(last, prev, plan, step = 2.5, { bw = 0, assist = false, unit = 'kg' } = {}) {
+export function setTargets(last, prev, plan, step = 2.5, { bw = 0, assist = false, unit = 'kg', was = null } = {}) {
   const { sets: want, lo, hi, rir = 2 } = plan, fill = (kg, f) => Array.from({ length: want }, (_, i) => ({ kg, reps: f(i) }));
   const work = (last || []).filter(isWork);
   if (!work.length) return { why: 'new', text: `First time: pick a weight you could lift ${lo + rir} times, and stop at ${lo}`, sets: fill(null, () => lo) };
   const pick = assist ? Math.min : Math.max, kg = pick(...work.map(s => s.kg || 0)), top = work.filter(s => (s.kg || 0) === kg);
   const at = i => (top[i] ?? top.at(-1)).reps, dir = assist ? -1 : 1, next = Math.max(0, round(kg + dir * step, 3));
+  // The program moved this lift to another rep range: work out the weight that fits it from what was lifted last time.
+  if (was && (was.lo !== lo || was.hi !== hi) && (top.every(s => s.reps > hi) || top.every(s => s.reps < lo))) {
+    const best = Math.max(...top.map(s => loadOf(kg, { bw, assist }) * (1 + (s.reps + (s.rir ?? was.rir ?? rir)) / 30))), load = best / (1 + (lo + rir) / 30), raw = assist ? bw - load : load - bw;
+    if (load > 0) return { why: 'range', text: `New rep range. This weight should fit ${lo === hi ? lo : `${lo} to ${hi}`} reps`, sets: fill(Math.max(0, round((assist ? Math.ceil : Math.floor)(raw / step + (assist ? -1e-6 : 1e-6)) * step, 3)), () => lo) };
+  }
   if (top.length >= want && top.every(s => s.reps >= hi)) {
     // Would the next weight still land in the rep range? If the jump is too big, earn more reps first.
     const weak = top.reduce((a, b) => b.reps + (b.rir ?? rir) < a.reps + (a.rir ?? rir) ? b : a), now = loadOf(kg, { bw, assist }), then = loadOf(next, { bw, assist });

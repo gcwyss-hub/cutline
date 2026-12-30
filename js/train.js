@@ -1,13 +1,15 @@
-import { S, setCfg, saveActive, saveWorkout, dropWorkout, uid, unit, toUnit, toKg, exercise, library, stepOf, liftOpt, sessions, inUnit, nextDay, doneThisWeek, weekNo, weeklySets, refresh } from './state.js';
+import { S, setCfg, saveActive, saveWorkout, dropWorkout, uid, unit, toUnit, toKg, exercise, library, stepOf, liftOpt, sessions, inUnit, nextDay, doneThisWeek, weeklySets, refresh, planOf, planNow, weekly, setsOf } from './state.js';
 import { dayKey, setTargets, isWork, beats, records, e1rm, loadOf, plates, warmups, round, weekOf, clamp } from './calc.js';
 import { html, icon, on, sheet, menu, ask, askNumber, askText, toast, $, $$, paint, n, nice, mmss, press, padValue, keys, closeAll } from './ui.js';
-import { MUSCLES, EQUIPMENT, PROGRAM } from './program.js';
+import { MUSCLES, EQUIPMENT } from './program.js';
+import { programCard } from './plans.js';
 import { startRest, stopRest, wakeAudio, keepAwake, letSleep, restBar } from './timer.js';
 import { timeChart } from './chart.js';
 
 export const L = { open: false, pad: null };                                    // the live screen: is it showing, and which cell is being typed in
+const range = e => e.lo === e.hi ? e.lo : `${e.lo}–${e.hi}`;
 const cap = s => s[0].toUpperCase() + s.slice(1);
-const easy = () => S.cfg.deload && dayKey() <= S.cfg.deload;
+const easy = () => (S.cfg.deload && dayKey() <= S.cfg.deload) || !!planNow()?.easy;
 const noLoad = e => e.eq === 'bodyweight';
 const showKg = (s, e) => s.kg == null ? (noLoad(e) ? 'BW' : '–') : s.kg === 0 && noLoad(e) ? 'BW' : n(toUnit(s.kg), 2);
 export const setText = (s, e) => `${showKg(s, e)} × ${s.reps}${e.sec ? 's' : ''}`;
@@ -15,18 +17,18 @@ export const setText = (s, e) => `${showKg(s, e)} × ${s.reps}${e.sec ? 's' : ''
 /* ---------- building a session ---------- */
 // Weights logged in the other unit become the nearest one this gym has: 60 kg turns into 135 lb, not 132.3.
 const tidy = (sets, step) => inUnit(sets).map((s, i) => { const kg = sets[i].kg, metric = Math.abs(kg * 100 - Math.round(kg * 100)) < 1e-6; return kg && metric === (unit() === 'lb') ? { ...s, kg: Math.round(s.kg / step) * step } : s; });
-// `own` is what the plan says. Week 1 and easy weeks add to it, and swapping must not add twice.
+// `own` is what the plan says. The program's week adds to it, and swapping must not add twice.
 export function makeEx(p) {
   const all = sessions(p.id), hard = all.filter(s => !s.w.easy), past = (hard.length ? hard : all).slice(0, 2), o = liftOpt(p.id), step = stepOf(p.id), light = easy(), own = p.own ?? p.rir, body = { bw: toUnit(o.bw) ?? 0, assist: o.assist };
-  const plan = { ...p, sets: light && p.own == null ? Math.ceil(p.sets / 2) : p.sets, rir: light ? 4 : own + (S.cfg.phase === 'cut' && weekNo() === 1 ? 1 : 0) };
-  const t = setTargets(past[0] && tidy(past[0].sets, step), past[1] && tidy(past[1].sets, step), plan, step, { ...body, unit: unit() });
-  if (light && t.why !== 'new') { t.text = 'Easy week: half the sets, lighter, nowhere near failure'; t.sets = t.sets.map(s => ({ kg: s.kg == null ? null : Math.max(0, Math.round((s.kg + (o.assist ? 0.1 : -0.1) * loadOf(s.kg, body)) / step) * step), reps: p.lo })); }
-  return { id: p.id, lo: p.lo, hi: p.hi, rir: plan.rir, own, rest: S.cfg.rests[p.id] ?? p.rest, text: t.text, sets: t.sets.map(s => ({ t: 'n', kg: toKg(s.kg), reps: s.reps, rir: null, done: false, pre: true })) };
+  const week = p.own == null ? weekly(p) : { ...p, rir: weekly({ ...p, rir: own }).rir }, plan = { ...week, sets: light && p.own == null ? Math.min(week.sets, Math.ceil(p.sets / 2)) : week.sets, rir: light ? 4 : week.rir };
+  const t = setTargets(past[0] && tidy(past[0].sets, step), past[1] && tidy(past[1].sets, step), plan, step, { ...body, unit: unit(), was: past[0] });
+  if (light && t.why !== 'new') { t.text = 'Easy week: half the sets, lighter, nowhere near failure'; t.sets = t.sets.map(s => ({ kg: s.kg == null ? null : Math.max(0, Math.round((s.kg + (o.assist ? 0.1 : -0.1) * loadOf(s.kg, body)) / step) * step), reps: plan.lo })); }
+  return { id: p.id, lo: plan.lo, hi: plan.hi, rir: plan.rir, own, rest: S.cfg.rests[p.id] ?? p.rest, text: t.text, sets: t.sets.map(s => ({ t: 'n', kg: toKg(s.kg), reps: s.reps, rir: null, done: false, pre: true })) };
 }
 const loose = id => { const e = exercise(id); return e.sec ? { id, sets: 3, lo: 30, hi: 45, rir: 1, rest: 75 } : e.comp ? { id, sets: 3, lo: 8, hi: 10, rir: 2, rest: 120 } : { id, sets: 3, lo: 10, hi: 15, rir: 1, rest: 90 }; };
 export async function start(idx) {
   const d = idx == null ? { name: 'Workout', ex: [] } : S.cfg.program[idx];
-  S.active = { id: uid(), day: dayKey(), planIdx: idx ?? null, name: d.name, start: Date.now(), ex: d.ex.map(e => makeEx(e)), rest: null, easy: !!easy() || undefined };
+  S.active = { id: uid(), day: dayKey(), planIdx: idx ?? null, plan: planOf().id, name: d.name, start: Date.now(), ex: d.ex.map(e => makeEx(e)), rest: null, easy: !!easy() || undefined };
   L.open = true; L.pad = null; wakeAudio(); keepAwake(); await saveActive(); closeAll(); refresh(); $('#view').scrollTop = 0;
 }
 
@@ -36,7 +38,7 @@ const MARK = { w: 'W', d: 'D', f: 'F' };
 const lastSets = id => { const all = sessions(id, S.active.id); return ((all.find(s => !s.w.easy) ?? all[0])?.sets ?? []).filter(isWork); };
 function exCard(x, i, cur) {
   const e = exercise(x.id), prev = lastSets(x.id), note = S.cfg.notes[x.id]; let no = 0;
-  return html`<section class="card ex" id="ex${i}"><header><div><h2>${x.id}</h2><small>${x.sets.filter(s => s.t !== 'w').length} × ${x.lo}–${x.hi}${e.sec ? ' sec' : ''}${e.side ? ' each side' : ''}, stop with ${x.rir} left</small></div><button class="round" data-do="exmenu" data-e="${i}" aria-label="Options for ${x.id}">${icon('dots')}</button></header>
+  return html`<section class="card ex" id="ex${i}"><header><div><h2>${x.id}</h2><small>${x.sets.filter(s => s.t !== 'w').length} × ${range(x)}${e.sec ? ' sec' : ''}${e.side ? ' each side' : ''}, stop with ${x.rir} left</small></div><button class="round" data-do="exmenu" data-e="${i}" aria-label="Options for ${x.id}">${icon('dots')}</button></header>
     <p class="why">${x.text}</p>${note ? html`<button class="pin" data-do="exnote" data-e="${i}">${icon('note')}<span>${note}</span></button>` : ''}
     <div class="sets"><div class="srow cap"><span>Set</span><span>Last time</span><span>${e.assist ? 'Help' : ''} ${unit()}</span><span>${e.sec ? 'Sec' : 'Reps'}</span><span>Left</span><span></span></div>
     ${x.sets.map((s, j) => { const p = s.t === 'w' ? null : prev[no]; if (s.t !== 'w') no++; const on = f => L.pad && L.pad.e === i && L.pad.s === j && L.pad.f === f ? 'on' : '', label = MARK[s.t] ?? no;
@@ -132,10 +134,10 @@ function finish() {
   const a = S.active, ex = a.ex.map(e => ({ ...e, sets: e.sets.filter(s => s.done) })).filter(e => e.sets.length);
   if (!ex.length) return run0();
   const last = Math.max(...ex.flatMap(e => e.sets.map(s => s.at || a.start))), stale = !a.editing && Date.now() - last > 4 * 36e5;
-  const w = { id: a.id, day: a.day, planIdx: a.planIdx, name: a.name, start: a.start, end: a.editing ? a.end : stale ? last : Date.now(), note: a.note ?? '', easy: a.easy, inOrder: a.editing ? a.inOrder : a.planIdx != null && a.planIdx === S.cfg.nextIdx % S.cfg.program.length, ex: ex.map(({ id, lo, hi, rir, own, rest, sets }) => ({ id, lo, hi, rir, own, rest, sets: sets.map(({ pre, ...s }) => s) })) };
+  const w = { id: a.id, day: a.day, planIdx: a.planIdx, plan: a.plan, name: a.name, start: a.start, end: a.editing ? a.end : stale ? last : Date.now(), note: a.note ?? '', easy: a.easy, inOrder: a.editing ? a.inOrder : a.planIdx != null && a.planIdx === S.cfg.nextIdx % S.cfg.program.length, ex: ex.map(({ id, lo, hi, rir, own, rest, sets }) => ({ id, lo, hi, rir, own, rest, sets: sets.map(({ pre, ...s }) => s) })) };
   if (a.editing) rescore(w);
   const plan = a.planIdx == null ? null : S.cfg.program[a.planIdx], sig = l => l.map(e => `${e.id}:${e.n}`).join(), now = w.ex.map(e => ({ id: e.id, n: e.sets.filter(s => s.t !== 'w').length }));
-  const changed = !a.editing && !a.easy && !easy() && plan && plan.name === a.name && sig(plan.ex.map(e => ({ id: e.id, n: e.sets }))) !== sig(now), left = a.ex.reduce((s, e) => s + e.sets.filter(x => !x.done && x.t !== 'w').length, 0), best = prs(w);
+  const changed = !a.editing && !a.easy && !easy() && (planNow()?.sets ?? 1) === 1 && plan && plan.name === a.name && sig(plan.ex.map(e => ({ id: e.id, n: e.sets }))) !== sig(now), left = a.ex.reduce((s, e) => s + e.sets.filter(x => !x.done && x.t !== 'w').length, 0), best = prs(w);
   sheet(a.editing ? 'Save changes' : 'Finish workout', html`<div class="fourths"><div><b>${Math.max(1, Math.round((w.end - w.start) / 6e4))}</b><small>minutes</small></div><div><b>${setCount(w)}</b><small>sets</small></div><div><b>${n(toUnit(volume(w)))}</b><small>${unit()} lifted</small></div><div><b>${best.length}</b><small>records</small></div></div>
     ${best.length ? html`<div class="list">${best.slice(0, 4).map(b => html`<div class="row">${icon('trophy')}<span class="grow">${b.id}<small>${b.pr[0]}</small></span><b>${setText(b.s, exercise(b.id))}</b></div>`)}</div>` : ''}
     ${left ? html`<p class="say">${left} unfinished ${left === 1 ? 'set' : 'sets'} will be left out.</p>` : ''}
@@ -150,7 +152,7 @@ function finish() {
     if (a.editing) await rescoreAfter(Math.min(a.start, w.start), w.id);
     const cfg = {};
     if (!a.editing && w.inOrder) cfg.nextIdx = (a.planIdx + 1) % S.cfg.program.length;           // a day done out of order leaves the skipped one waiting
-    if ($('#wplan')?.checked) cfg.program = S.cfg.program.map((p, i) => i !== a.planIdx ? p : { ...p, ex: w.ex.map(e => ({ id: e.id, sets: Math.max(1, e.sets.filter(s => s.t !== 'w').length), lo: e.lo, hi: e.hi, rir: p.ex.find(q => q.id === e.id)?.rir ?? e.own ?? e.rir, rest: e.rest })) });
+    if ($('#wplan')?.checked) cfg.program = S.cfg.program.map((p, i) => i !== a.planIdx ? p : { ...p, ex: w.ex.map(e => ({ id: e.id, sets: Math.max(1, e.sets.filter(s => s.t !== 'w').length), lo: p.ex.find(q => q.id === e.id)?.lo ?? e.lo, hi: p.ex.find(q => q.id === e.id)?.hi ?? e.hi, rir: p.ex.find(q => q.id === e.id)?.rir ?? e.own ?? e.rir, rest: e.rest })) });
     if (Object.keys(cfg).length) await setCfg(cfg);
     S.active = null; L.open = false; L.pad = null; letSleep(); await saveActive(); closeAll(); refresh(); $('#view').scrollTop = 0; toast(a.editing ? 'Changes saved' : 'Workout saved');
   } });
@@ -163,8 +165,9 @@ export function workoutRow(w) { return html`<button class="row" data-do="openw" 
 export function trainView() {
   const d = nextDay(), i = S.cfg.nextIdx % S.cfg.program.length, past = [...S.workouts].reverse(), wk = doneThisWeek();
   return html`<div class="page"><div class="head"><h1>Train</h1><button class="link" data-do="editplan">${icon('edit')}Edit plan</button></div>
+    ${programCard()}
     ${d ? html`<section class="card"><header><div><small>${easy() ? 'Next up, easy week' : 'Next up'}</small><h2>${d.name}</h2></div><small>${wk} of ${S.cfg.perWeek} this week</small></header>
-      <div class="list">${d.ex.map(e => html`<button class="row" data-do="exinfo" data-id="${e.id}"><span class="grow">${e.id}</span><span class="num">${e.sets} × ${e.lo}–${e.hi}</span></button>`)}</div>
+      <div class="list">${d.ex.map(weekly).map(e => html`<button class="row" data-do="exinfo" data-id="${e.id}"><span class="grow">${e.id}</span><span class="num">${e.sets} × ${range(e)}</span></button>`)}</div>
       ${S.active ? '' : html`<button class="btn main c-train" data-do="start" data-i="${i}">Start ${d.name}</button>`}</section>` : ''}
     ${S.active ? '' : html`<div class="section"><h2>Do another one</h2></div><div class="card list">${S.cfg.program.map((p, j) => j === i ? '' : html`<button class="row" data-do="start" data-i="${j}"><span class="grow"><b>${p.name}</b><small>${planText(p)}</small></span>${icon('right')}</button>`)}<button class="row" data-do="start" data-i=""><span class="grow"><b>Empty workout</b><small>Add exercises as you go</small></span>${icon('right')}</button></div>`}
     <div class="section"><h2>History</h2><button class="link" data-do="exlib">All exercises</button></div>
@@ -182,7 +185,7 @@ on({
     on({
       editw: () => { if (S.active) return toast('Finish the open workout first'); S.active = { ...structuredClone(w), editing: true, rest: null, ex: structuredClone(w.ex).map(e => ({ ...e, text: 'Tap any number to change it' })) }; L.open = true; saveActive(); closeAll(); refresh(); $('#view').scrollTop = 0; },
       againw: () => { if (S.active) return toast('Finish the open workout first'); S.active = { id: uid(), day: dayKey(), planIdx: null, name: w.name, start: Date.now(), rest: null, easy: !!easy() || undefined, ex: w.ex.map(e => makeEx({ ...loose(e.id), sets: Math.max(1, e.sets.filter(isWork).length), lo: e.lo ?? 8, hi: e.hi ?? 12, rir: e.own ?? S.cfg.program.flatMap(d => d.ex).find(q => q.id === e.id)?.rir ?? e.rir ?? 1, rest: e.rest ?? 90, ...(w.easy && easy() ? { own: e.own } : {}) })) }; L.open = true; wakeAudio(); keepAwake(); saveActive(); closeAll(); refresh(); $('#view').scrollTop = 0; },
-      delw: () => { const was = S.cfg.nextIdx, len = S.cfg.program.length; s.close(); dropWorkout(w.id); rescoreAfter(w.start).then(refresh); if (w.inOrder && w.planIdx < len && was % len === (w.planIdx + 1) % len && !S.workouts.some(x => x.inOrder && x.start > w.start)) setCfg({ nextIdx: w.planIdx }); refresh(); toast('Workout deleted', () => { saveWorkout(w); rescoreAfter(w.start, w.id).then(refresh); setCfg({ nextIdx: was }); refresh(); }); },
+      delw: () => { const was = S.cfg.nextIdx, len = S.cfg.program.length; s.close(); dropWorkout(w.id); rescoreAfter(w.start).then(refresh); if (w.inOrder && (w.plan ?? 'cut') === planOf().id && w.planIdx < len && was % len === (w.planIdx + 1) % len && !S.workouts.some(x => x.inOrder && x.start > w.start)) setCfg({ nextIdx: w.planIdx }); refresh(); toast('Workout deleted', () => { saveWorkout(w); rescoreAfter(w.start, w.id).then(refresh); setCfg({ nextIdx: was }); refresh(); }); },
     });
   },
 });
@@ -222,16 +225,15 @@ on({ delex: el => { setCfg({ custom: S.cfg.custom.filter(e => e.id !== el.datase
 export function planSheet() {
   const s = sheet('Your plan', '', { cls: 'full' });
   const prog = () => S.cfg.program, put = p => { setCfg({ program: p, nextIdx: S.cfg.nextIdx % p.length }); draw(); refresh(); }, edit = (i, f) => put(prog().map((d, j) => j === i ? f(structuredClone(d)) : d));
-  const totals = () => { const t = {}; for (const d of prog()) for (const e of d.ex) { const l = exercise(e.id); t[l.m] = (t[l.m] || 0) + e.sets; for (const m of l.m2) t[m] = (t[m] || 0) + e.sets / 2; } return Object.entries(t).sort((a, b) => b[1] - a[1]); };
   const draw = () => s.set(html`${prog().map((d, i) => html`<section><div class="section" style="margin:0"><button class="link" data-do="pname" data-i="${i}"><h2>${d.name}</h2>${icon('edit')}</button><button class="link" data-do="padd" data-i="${i}">${icon('plus')}Add</button></div><div class="list">${d.ex.map((e, j) => html`<button class="row" data-do="pex" data-i="${i}" data-j="${j}"><span class="grow">${e.id}</span><span class="num">${e.sets} × ${e.lo}–${e.hi}</span></button>`)}</div></section>`)}
-    <div><h3>Sets a week, if you do every day once</h3><p class="say">${totals().map(([m, v]) => `${MUSCLES[m] ?? 'Other'} ${n(v, 1)}`).join(', ')}. Ten or more is a good target for the muscles you care about most.</p></div>
+    <div><h3>Sets a week, if you do every day once</h3><p class="say">${setsOf(prog()).map(([m, v]) => `${MUSCLES[m] ?? 'Other'} ${n(v, 1)}`).join(', ')}. Ten or more is a good target for the muscles you care about most.</p></div>
     <button class="btn" data-do="pday">${icon('plus')}Add a day</button><button class="btn quiet" data-do="preset">Go back to the original plan</button>`);
   draw();
   on({
     pname: el => askText({ title: 'Name this day', label: 'Name. Leave it empty to delete the day', value: prog()[+el.dataset.i].name, max: 30, onsave: v => v ? edit(+el.dataset.i, d => ({ ...d, name: v })) : prog().length > 1 ? put(prog().filter((_, j) => j !== +el.dataset.i)) : toast('Keep at least one day') }),
     padd: el => pickExercise({ title: 'Add exercise', go: id => edit(+el.dataset.i, d => (d.ex.push(loose(id)), d)) }),
     pday: () => put([...prog(), { name: `Day ${prog().length + 1}`, ex: [] }]),
-    preset: async () => { if (await ask('Go back to the original plan?', 'Your changes to the plan will be lost. Logged workouts stay.', 'Use the original')) put(structuredClone(PROGRAM)); },
+    preset: async () => { if (await ask('Go back to the original plan?', 'Your changes to the plan will be lost. Logged workouts stay.', 'Use the original')) put(structuredClone(planOf().days)); },
     pex: el => {
       const i = +el.dataset.i, j = +el.dataset.j, e = prog()[i].ex[j], num = (k, t, u, max, step = 1, now = e[k]) => ({ icon: 'edit', text: t, sub: `${now} ${u}`, go: () => askNumber({ title: t, value: now, unit: u, dec: 0, min: k === 'rir' ? 0 : 1, max, step, onsave: v => edit(i, d => { if (k === 'rest') { const rests = { ...S.cfg.rests }; delete rests[e.id]; setCfg({ rests }); } d.ex[j][k] = v; if (k === 'lo') d.ex[j].hi = Math.max(v, d.ex[j].hi); if (k === 'hi') d.ex[j].lo = Math.min(v, d.ex[j].lo); return d; }) }) }), mv = d => () => edit(i, p => { const [m] = p.ex.splice(j, 1); p.ex.splice(j + d, 0, m); return p; });
       menu(e.id, [num('sets', 'Sets', 'sets', 12), num('lo', 'Fewest reps', 'reps', 60), num('hi', 'Most reps', 'reps', 60), num('rir', 'Reps to leave in the tank', 'reps', 5), num('rest', 'Rest', 'seconds', 900, 15, S.cfg.rests[e.id] ?? e.rest), { icon: 'swap', text: 'Swap for something else', go: () => pickExercise({ title: 'Swap for', like: e.id, go: id => edit(i, d => { d.ex[j].id = id; return d; }) }) }, j > 0 && { icon: 'up', text: 'Move up', go: mv(-1) }, j < prog()[i].ex.length - 1 && { icon: 'down', text: 'Move down', go: mv(1) }, { icon: 'trash', text: 'Remove', danger: true, go: () => edit(i, d => { d.ex.splice(j, 1); return d; }) }]);

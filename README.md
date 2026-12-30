@@ -12,9 +12,9 @@ A private training, food and weight log that runs as an app on an iPhone. No acc
 
 ## What it does
 
-- **Today:** a live 3D scene that fills in as the day's five targets are hit, and one button for the next thing to do.
-- **Train:** a four-day upper/lower plan. One tap logs a set, the rest timer starts by itself, and the next target comes from last time.
-- **Food:** take a photo and it logs itself. Search, barcode, saved meals and quick add are there too.
+- **Today:** a live 3D scene that fills in as the day's targets are hit, and one button for the next thing to do.
+- **Train:** four plans, for cutting or gaining on 3 or 4 days a week. One tap logs a set, the rest timer starts by itself, and the next target comes from last time.
+- **Food:** take a photo and it logs itself. Search, barcode and quick add are there too. Make your own meals and smoothies, pick from 65 ideas, or let it plan a week that lands on your targets, with a shopping list.
 - **Progress:** weight trend against the plan, strength on the main lifts, weekly sets per muscle, and photos side by side.
 - **Works offline**, and updates only when you say so.
 

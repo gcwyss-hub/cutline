@@ -1,13 +1,14 @@
 // What the app knows right now, and the only place that writes it down.
 import * as db from './store.js';
 import { dayKey, addDays, diffDays, weekOf, trend, mean, round, isWork, clamp } from './calc.js';
-import { LIBRARY, PROGRAM } from './program.js';
+import { LIBRARY } from './program.js';
+import { PROGRAMS } from './programs.js';
 
 export const LB = 0.45359237;
 export const DEFAULTS = {
   ready: false, phase: 'cut', start: null, weeks: 6, startKg: null, goalKg: null, cm: null, age: null, sex: 'm', activity: 1.55,
   kcal: 2200, protein: 180, carbs: 230, fat: 62, fibre: 30, steps: 9000, sleep: 7.5, water: 2000, perWeek: 4,
-  lift: 'kg', bar: 20, awake: true, sound: 'mix', nextIdx: 0, lastBackup: null, deload: null, habits: ['Creatine'], custom: [], notes: {}, rests: {}, steps_: {}, checkin: null, hide: {},
+  lift: 'kg', bar: 20, awake: true, sound: 'mix', nextIdx: 0, lastBackup: null, deload: null, habits: ['Creatine'], custom: [], notes: {}, rests: {}, steps_: {}, checkin: null, hide: {}, track: {}, avoid: [], menu: null,
 };
 export const S = { cfg: { ...DEFAULTS }, days: new Map(), workouts: [], foods: new Map(), photos: [], active: null, day: dayKey(), ai: {}, snaps: [] };
 
@@ -34,7 +35,7 @@ export async function load() {
   const [kv, days, workouts, foods, photos, local] = rows;
   const get = k => kv.find(r => r.k === k)?.v;
   S.cfg = { ...DEFAULTS, ...get('cfg') };
-  S.cfg.program ??= structuredClone(PROGRAM);
+  S.cfg.program ??= structuredClone(planOf().days);
   S.active = get('active') ?? null;
   S.days = new Map(days.map(d => [d.day, d]));
   S.workouts = workouts.sort((a, b) => a.start - b.start);
@@ -86,7 +87,7 @@ export const stepOf = id => {                                                   
 // Pull-ups, dips and push-ups move the body too. Ab work does not count it.
 export const liftOpt = (id, k = dayKey()) => { const e = exercise(id); return { assist: !!e.assist, bw: e.assist || (e.eq === 'bodyweight' && e.comp) ? (weightOn(k) ?? 0) : 0 }; };
 // Every past session of one lift, newest first.
-export const sessions = (id, skip) => S.workouts.filter(w => w.id !== skip).flatMap(w => w.ex.filter(e => e.id === id).map(e => ({ w, sets: e.sets }))).filter(s => s.sets.some(isWork)).reverse();
+export const sessions = (id, skip) => S.workouts.filter(w => w.id !== skip).flatMap(w => w.ex.filter(e => e.id === id).map(e => ({ w, sets: e.sets, lo: e.lo, hi: e.hi }))).filter(s => s.sets.some(isWork)).reverse();
 export const inUnit = sets => sets.map(s => ({ ...s, kg: toUnit(s.kg) }));
 
 /* ---------- body ---------- */
@@ -112,6 +113,17 @@ export const plannedKg = k => {
 };
 export const workoutsOn = k => S.workouts.filter(w => w.day === k);
 export const doneThisWeek = (k = dayKey()) => { const a = weekOf(k), b = addDays(a, 6); return S.workouts.filter(w => w.day >= a && w.day <= b).length; };
+// The program being followed. Someone who never switched is on the first one, counted from the day they started.
+export const planOf = () => PROGRAMS.find(p => p.id === S.cfg.plan?.id) ?? PROGRAMS[0];
+export const planStart = () => S.cfg.plan?.start ?? S.cfg.start;
+export const planWeek = (k = dayKey()) => planStart() ? Math.max(1, Math.floor(diffDays(planStart(), k) / 7) + 1) : 1;
+export const planNow = () => planOf().byWeek[planWeek() - 1] ?? null;             // null once the program is over
+// What the plan asks for this week: more reps left at the start, fewer sets in an easy week.
+export function weekly(p) {
+  const w = planNow(); if (!w) return p;
+  return { ...p, sets: Math.max(1, Math.round(p.sets * w.sets)), rir: Math.min(4, p.rir + w.rir) };
+}
+export const setsOf = days => { const t = {}; for (const d of days) for (const e of d.ex) { const l = exercise(e.id); t[l.m] = (t[l.m] || 0) + e.sets; for (const m of l.m2) t[m] = (t[m] || 0) + e.sets / 2; } return Object.entries(t).sort((a, b) => b[1] - a[1]); };
 export const nextDay = () => S.cfg.program[S.cfg.nextIdx % S.cfg.program.length];
 
 // Sets per muscle in a week: 1 for the main muscle, a half for the ones helping.
@@ -124,17 +136,19 @@ export function weeklySets(from, to = addDays(from, 6)) {
   return out;
 }
 
-// The five plates on the bar. `v` is 0 to 1; `done` means the plate is on.
+// Steps and sleep are off unless someone turns them on in Settings. What was logged stays saved either way.
+export const tracks = id => !!S.cfg.track?.[id];
+// The plates on the bar, one for each daily target. `v` is 0 to 1; `done` means the plate is on.
 export function plates(k = S.day) {
   const d = day(k), c = S.cfg, e = eaten(k), trained = workoutsOn(k).length > 0, food = e.k > 0;
   const kcalOk = e.k >= c.kcal * 0.85 && e.k <= c.kcal * 1.05, proOk = e.p >= c.protein * 0.9;
   return [
     { id: 'train', name: 'Train', v: trained || d.rest ? 1 : S.active?.day === k ? 0.4 : 0, done: trained || !!d.rest, rest: !trained && !!d.rest, say: trained ? 'Done' : d.rest ? 'Rest day' : S.active?.day === k ? 'Started' : 'To do' },
     { id: 'food', name: 'Food', v: food ? clamp(Math.min(e.k / (c.kcal * 0.85), e.p / (c.protein * 0.9)), 0, kcalOk && proOk ? 1 : 0.94) : 0, done: kcalOk && proOk, say: !food ? 'To do' : e.k > c.kcal * 1.05 ? `${Math.round(e.k - c.kcal).toLocaleString('en')} over` : kcalOk && proOk ? 'On target' : !proOk ? `${Math.ceil(c.protein - e.p)} g protein left` : `${Math.round(c.kcal - e.k).toLocaleString('en')} left` },
-    { id: 'steps', name: 'Steps', v: clamp((d.steps || 0) / c.steps, 0, 1), done: d.steps >= c.steps, say: d.steps ? d.steps.toLocaleString('en') : 'To do' },
-    { id: 'sleep', name: 'Sleep', v: clamp((d.sleep || 0) / c.sleep, 0, 1), done: d.sleep >= c.sleep, say: d.sleep ? `${Math.floor(d.sleep)}h ${String(Math.round(d.sleep % 1 * 60)).padStart(2, '0')}` : 'To do' },
+    tracks('steps') && { id: 'steps', name: 'Steps', v: clamp((d.steps || 0) / c.steps, 0, 1), done: d.steps >= c.steps, say: d.steps ? d.steps.toLocaleString('en') : 'To do' },
+    tracks('sleep') && { id: 'sleep', name: 'Sleep', v: clamp((d.sleep || 0) / c.sleep, 0, 1), done: d.sleep >= c.sleep, say: d.sleep ? `${Math.floor(d.sleep)}h ${String(Math.round(d.sleep % 1 * 60)).padStart(2, '0')}` : 'To do' },
     { id: 'weigh', name: 'Weigh-in', v: d.kg ? 1 : 0, done: !!d.kg, say: d.kg ? `${d.kg.toFixed(1)} kg` : 'To do' },
-  ];
+  ].filter(Boolean);
 }
 export const logged = k => { const d = S.days.get(k); return !!(d && (d.kg || d.food?.length || d.steps || d.sleep)) || workoutsOn(k).length > 0; };
 // Days checked in out of the last seven. It never resets to zero, so one missed day costs one day.

@@ -40,7 +40,8 @@ export async function exportAll({ photos = false } = {}) {
 // A row the screens cannot draw would lock the app out of its own log, so the shape is checked before anything is replaced.
 const obj = v => !!v && typeof v === 'object' && !Array.isArray(v), list = v => Array.isArray(v) && v.every(obj), maybe = (v, ok) => v == null || ok(v), isDay = v => /^\d{4}-\d\d-\d\d$/.test(v), given = (o, keys, ok) => keys.every(k => o[k] === undefined || ok(o[k]));
 const isWorkout = w => obj(w) && isDay(w.day) && Number.isFinite(w.start) && list(w.ex) && w.ex.every(e => list(e.sets));
-const isCfg = c => obj(c) && given(c, ['habits', 'custom'], Array.isArray) && given(c, ['hide', 'notes', 'rests', 'steps_'], obj) && given(c, ['kcal', 'protein', 'carbs', 'fat', 'fibre', 'steps', 'sleep', 'water', 'perWeek', 'weeks', 'nextIdx'], Number.isFinite) && given(c, ['program'], p => list(p) && p.length > 0 && p.every(d => list(d.ex)));
+const isPlan = p => list(p) && p.length > 0 && p.every(d => list(d.ex));
+const isCfg = c => obj(c) && given(c, ['habits', 'custom', 'avoid'], Array.isArray) && maybe(c.menu, m => obj(m) && isDay(m.start) && list(m.days)) && given(c, ['hide', 'track', 'notes', 'rests', 'steps_', 'kept'], obj) && given(c, ['kcal', 'protein', 'carbs', 'fat', 'fibre', 'steps', 'sleep', 'water', 'perWeek', 'weeks', 'nextIdx'], Number.isFinite) && given(c, ['program'], isPlan) && maybe(c.plan, p => obj(p) && maybe(p.start, isDay)) && Object.values(c.kept ?? {}).every(k => obj(k) && isPlan(k.program) && Number.isFinite(k.nextIdx) && Number.isFinite(k.week));
 const SOUND = {
   kv: r => r.k === 'cfg' ? isCfg(r.v) : r.k !== 'active' || isWorkout(r.v),
   days: r => isDay(r.day) && maybe(r.food, list) && maybe(r.cardio, list) && ['kg', 'steps', 'sleep', 'water'].every(k => maybe(r[k], Number.isFinite)),

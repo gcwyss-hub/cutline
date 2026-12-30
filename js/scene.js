@@ -323,34 +323,36 @@ export function create(canvas, { dark = false, date = new Date(), reduce = false
   }
 
   // ---------------------------------------------------------------- choreography
-  const waiting = () => 5 - seq.length;
+  let N = 5; // plates in play: a target that is not tracked has no plate
+  const waiting = () => N - seq.length;
   function layout() { // where everything belongs for the current state
     seq.forEach((i, k) => { P[i].slot = HALF + .003 + k * SLOT; }); const n = waiting(), gap = n > 4 ? .60 : n > 3 ? .66 : n > 2 ? .74 : .82; let k = 0;
-    for (const p of P) if (!p.done) { p.slot = END + HALF + .05 + k * gap; k++; }
+    for (const p of P) if (!p.done && !p.off) { p.slot = END + HALF + .05 + k * gap; k++; }
   }
   const CX = [.62, 1.30, 1.66, 1.98, 2.30, 2.66], CS = [98, 96, 93.5, 90, 87, 84]; // look-at point and scale by plates still waiting
   function seat(p, delay, from) { p.mode = 1; p.t0 = now + delay; p.x0 = from ?? p.x; p.f0 = p.fill; p.w0 = p.yaw; p.hit = false; p.hop = from == null && P.some(q => !q.done && q.x < p.x) ? 1 : 0; p.a = from != null ? .01 : p.hop ? .42 : .20; }
   function impact(k) { shock = now; shockK = k; const o = puff++ % 4 * 4; uQ[o] = 0; uQ[o + 1] = seq.length ? P[seq[seq.length - 1]].slot + HALF : 0; uQ[o + 3] = k; }
   function set(s) {
     if (dead) return; s = s || {}; day = s.day ?? day; days = s.days || days; const T = s.targets || []; let n = 0;
+    for (const p of P) { const off = T.length > 0 && !T.some(q => q && q.id === IDS[p.i]); if (off) { p.x = p.slot = 60; p.y = -50; p.mode = 0; } else if (p.off) { p.x = 6; p.y = 1; } p.off = off; } N = P.filter(p => !p.off).length;
     for (const p of P) {
       const t = T.find(q => q && q.id === IDS[p.i]) || {}, d = !!t.done, v = clamp(+t.v || 0); p.v = v; p.lv = d ? 1.03 : v <= 0 ? -.02 : clamp(v * .84, .07, .84);
-      if (d && !p.done) { p.done = true; seq.push(p.i); p.fresh = 1; } else if (!d && p.done) { p.done = false; seq.splice(seq.indexOf(p.i), 1); p.mode = 0; lock = 0; }
+      if (d && !p.done) { p.done = true; seq.push(p.i); p.fresh = 1; lock = 0; } else if (!d && p.done) { p.done = false; seq.splice(seq.indexOf(p.i), 1); p.mode = 0; lock = 0; }
     }
     layout();
     for (const p of P) if (p.fresh) { p.fresh = 0; if (first) { p.fill = 1.03; p.yaw = 0; p.w0 = 0; seat(p, .30 + n * .15, p.slot + 4.6); p.x = p.slot + 4.6; } else seat(p, n * .22); n++; }
     if (n && !first) for (const p of P) if (!p.done) { p.hold = now + n * .22 + .18 + (P.some(q => q.hop && q.t0 >= now) ? .42 : 0); p.out = p.x + (P.some(q => q.hop && q.t0 >= now && q.x > p.x) ? .66 : 0); }
-    if (first) { let k = 0; for (const p of P) if (!p.done) { p.x = p.slot + 2.6 + k * .5; p.fill = -.02; p.mode = 2; p.t0 = now + .25 + k * .07; k++; } tx = CX[waiting()] + .5; px = CS[waiting()] * 1.06; intro = now; dayS = 0; first = false; }
+    if (first) { let k = 0; for (const p of P) if (!p.done && !p.off) { p.x = p.slot + 2.6 + k * .5; p.fill = -.02; p.mode = 2; p.t0 = now + .25 + k * .07; k++; } tx = CX[waiting()] + .5; px = CS[waiting()] * 1.06; intro = now; dayS = 0; first = false; }
     if (reduce) jump(); poke();
   }
   function jump() {
-    for (const p of P) { p.mode = 0; p.x = p.slot; p.y = 1; p.z = 0; p.fill = p.lv; p.wave = 0; p.yaw = p.done ? 0 : 1; p.roll = 0; } light = 1; barX = 0; uS[1] = 1; tx = CX[waiting()]; px = CS[waiting()]; dayS = day * 42 / days; lock = seq.length === 5 ? 1 : 0; win = lock; lockT = -9; shock = -9; chase = -9; intro = -99; for (let i = 0; i < 16; i += 4) uQ[i] = -1;
+    for (const p of P) { if (p.off) continue; p.mode = 0; p.x = p.slot; p.y = 1; p.z = 0; p.fill = p.lv; p.wave = 0; p.yaw = p.done ? 0 : 1; p.roll = 0; } light = 1; barX = 0; uS[1] = 1; tx = CX[waiting()]; px = CS[waiting()]; dayS = day * 42 / days; lock = seq.length === N ? 1 : 0; win = lock; lockT = -9; shock = -9; chase = -9; intro = -99; for (let i = 0; i < 16; i += 4) uQ[i] = -1;
   }
   let DT = 0; const f = k => 1 - Math.exp(-DT * k);
   function step(dt) {
-    now += dt; DT = dt; const n = waiting(); let settled = seq.length === 5;
+    now += dt; DT = dt; const n = waiting(); let settled = seq.length === N;
     for (let i = 0; i < 5; i++) {
-      const p = P[i], tl = now - p.t0; p.fl *= Math.exp(-dt * 5);
+      if (P[i].off) continue; const p = P[i], tl = now - p.t0; p.fl *= Math.exp(-dt * 5);
       if (p.mode === 1 && tl >= 0) { // lift, line up with the sleeve, run on, clank, settle
         const B = .36, a = p.a, xl = p.hop ? END + HALF + .22 : p.x0 + (p.a > .1 ? .10 : 0), e = ease(tl / a), q = clamp((tl - a) / B), g = q ** 1.9, t = tl - a - B;
         p.fill = mix(p.f0, 1.03, ease(tl / Math.max(a, .2))); p.wave = Math.sin(clamp(tl / .4) * Math.PI) * .8; p.yaw = p.w0 * (1 - e);
@@ -392,12 +394,12 @@ export function create(canvas, { dark = false, date = new Date(), reduce = false
   function things(m) {
     const M = m < 0 ? R.lo : R.m; let g = R.plate; shared(g, m); gl.uniform1i(g.u.uTx, 0);
     for (let k = 4; k >= 0; k--) { // nearest first
-      const i = order[k], p = P[i], fw = k < 4 ? P[order[k + 1]].x - p.x : 9, bk = k > 0 ? p.x - P[order[k - 1]].x : 9; model(p.x, p.y, p.z, p.roll + (p.done ? spinA : 0) + TURN[i] * p.yaw, LEAN[i] * p.yaw * 1.4, p.yaw * -.035);
+      const i = order[k], p = P[i]; if (p.off) continue; const fw = k < 4 ? P[order[k + 1]].x - p.x : 9, bk = k > 0 ? p.x - P[order[k - 1]].x : 9; model(p.x, p.y, p.z, p.roll + (p.done ? spinA : 0) + TURN[i] * p.yaw, LEAN[i] * p.yaw * 1.4, p.yaw * -.035);
       uA[0] = 1 - clamp((bk - SLOT) / .12); uA[1] = 1 - clamp((fw - SLOT) / .12); uA[2] = i; uA[3] = p.wave; gl.uniformMatrix4fv(g.u.uMo, false, mo); gl.uniform4fv(g.u.uA, uA); gl.uniform1i(g.u.uSelf, k); gl.uniform1f(g.u.uFl, p.fl); tri(M.plate);
     }
     g = R.metal; shared(g, m); model(barX, uS[1], 0, spinA, 0, 0); gl.uniformMatrix4fv(g.u.uMo, false, mo); gl.uniform1f(g.u.uKind, 0); tri(M.bar);
     if (lock) {
-      const t = lockT > 0 ? now - lockT : 9, q = clamp(t / .40), e = q * q * (3 - 2 * q), x = mix(END + 3.4, 5 * SLOT + .118, e), a = (1 - e) * -5; model(x + barX, uS[1], 0, a, 0, 0); gl.uniformMatrix4fv(g.u.uMo, false, mo); gl.uniform1f(g.u.uKind, 1); tri(R.m.collar);
+      const t = lockT > 0 ? now - lockT : 9, q = clamp(t / .40), e = q * q * (3 - 2 * q), x = mix(END + 3.4, N * SLOT + .118, e), a = (1 - e) * -5; model(x + barX, uS[1], 0, a, 0, 0); gl.uniformMatrix4fv(g.u.uMo, false, mo); gl.uniform1f(g.u.uKind, 1); tri(R.m.collar);
       const c = ease((t - .40) / .12), th = a + .35, up = mix(1.25, .12, c), ox = x + barX, r = .262, cu = Math.cos(up), su = Math.sin(up), ct = Math.cos(th), st = Math.sin(th); // the lever folds down when it locks
       mo[0] = cu; mo[1] = su * ct; mo[2] = su * st; mo[4] = -su; mo[5] = cu * ct; mo[6] = cu * st; mo[8] = 0; mo[9] = -st; mo[10] = ct; mo[12] = ox - .06; mo[13] = uS[1] + r * ct; mo[14] = r * st; gl.uniformMatrix4fv(g.u.uMo, false, mo); tri(R.m.lever);
     }
