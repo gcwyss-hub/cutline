@@ -20,7 +20,10 @@ html,body{height:100%;margin:0;overflow:hidden;background:var(--page);color:var(
 body{font:450 16px/1.45 Archivo,-apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}
 button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
-button{background:none;border:0;padding:0;text-align:inherit;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+/* iOS zooms in when a box you type in shows text under 16 points, so the text grows as Safari's page zoom shrinks. A quick second tap must not zoom either. */
+input:not([type=checkbox],[type=range],[type=file]),select,textarea{font-size:max(17px,calc(16.4px*var(--z)))!important}
+*{touch-action:manipulation}
+button{background:none;border:0;padding:0;text-align:inherit;cursor:pointer;-webkit-user-select:none;user-select:none}
 button:disabled{opacity:.35;cursor:default}[hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}main:focus,dialog:focus{outline:none}
 small{font-size:13px;color:var(--dim);font-weight:500}a{color:inherit;font-weight:620;text-underline-offset:3px}

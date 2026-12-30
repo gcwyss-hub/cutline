@@ -32,12 +32,13 @@ on({ tab: el => { const same = tab === el.dataset.t; tab = el.dataset.t; if (tab
 // Safari's page zoom shrinks the space kept for the clock and home bar, iOS blurs a band under the clock, and the app can start one clock bar short of the bottom.
 const root = document.documentElement, edge = document.body.appendChild(Object.assign(document.createElement('i'), { id: 'edge' }));
 function edges() {
-  const upright = innerHeight > innerWidth, phone = navigator.standalone === true && Math.min(screen.width, screen.height) < 500, wide = root.clientWidth / (upright ? Math.min : Math.max)(screen.width, screen.height);
+  const upright = innerHeight > innerWidth, phone = 'standalone' in navigator && Math.min(screen.width, screen.height) < 500, app = phone && navigator.standalone === true, wide = root.clientWidth / (upright ? Math.min : Math.max)(screen.width, screen.height);
   const z = phone && wide > .3 && wide < 2.1 && Math.abs(wide - 1) > .02 ? wide : 1, short = $('#shell').getBoundingClientRect().bottom - edge.getBoundingClientRect().bottom;
-  for (const [k, v] of [['--z', z.toFixed(3)], ['--fog', phone && upright ? .4 : 0], ['--gap', `${phone && short > 1 && short < 90 * z ? Math.round(short) : 0}px`]]) if (root.style.getPropertyValue(k) !== String(v)) root.style.setProperty(k, v);
+  for (const [k, v] of [['--z', z.toFixed(3)], ['--fog', app && upright ? .4 : 0], ['--gap', `${app && short > 1 && short < 90 * z ? Math.round(short) : 0}px`]]) if (root.style.getPropertyValue(k) !== String(v)) root.style.setProperty(k, v);
 }
 const still = () => { if ((scrollY || scrollX) && !document.activeElement?.matches?.('input,textarea')) scrollTo(0, 0); };             // only #view and the sheets scroll, never the page behind them
 addEventListener('scroll', still); addEventListener('focusout', () => setTimeout(still, 60));
+if ('standalone' in navigator) $('meta[name=viewport]').content += ',maximum-scale=1';                                              // tapping a text box must not zoom the page
 edges(); addEventListener('resize', edges); addEventListener('pageshow', edges); for (const ms of [300, 1000, 2500]) setTimeout(edges, ms);   // iOS corrects its first measurement within about a second
 
 $('#view').addEventListener('scroll', e => scrolled(e.target.scrollTop), { passive: true });
