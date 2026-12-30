@@ -38,8 +38,32 @@ function edges() {
 }
 const still = () => { if ((scrollY || scrollX) && !document.activeElement?.matches?.('input,textarea')) scrollTo(0, 0); };             // only #view and the sheets scroll, never the page behind them
 addEventListener('scroll', still); addEventListener('focusout', () => setTimeout(still, 60));
+if ('standalone' in navigator && parseFloat(/Version\/([\d.]+)/.exec(navigator.userAgent)?.[1]) >= 27.3) root.dataset.clock = 'auto';   // from here on iOS turns the clock black over a light page; before, it stays white and needs the dark band
 if ('standalone' in navigator) $('meta[name=viewport]').content += ',maximum-scale=1';                                              // tapping a text box must not zoom the page
 edges(); addEventListener('resize', edges); addEventListener('pageshow', edges); for (const ms of [300, 1000, 2500]) setTimeout(edges, ms);   // iOS corrects its first measurement within about a second
+
+// The keyboard takes half the screen. While you type in a sheet its pinned buttons let go, and the box you type in moves clear of the keyboard, a search box to the very top. Afterwards the sheet goes back to where it was.
+const TYPED = 'input:not([type=checkbox],[type=range],[type=file],[type=date],[type=time]),textarea', typed = () => { const el = document.activeElement; return el?.matches?.(TYPED) ? el : null; };
+let rest, held;                                                                                                                      // held: the sheet that was moved, where it was, and where it was put
+const near = (a, b) => Math.abs(a - b) < 3;
+function lift() {
+  const el = typed(), body = el?.closest('.typing .sheet-body'); if (!body || held?.body !== body || visualViewport.scale > 1.01 || (held.el === el && !near(body.scrollTop, held.at))) return;   // scrolled by hand since: leave it
+  const box = (el.closest('.search,.field') ?? el).getBoundingClientRect(), b = body.getBoundingClientRect(), low = Math.min(b.bottom, visualViewport.offsetTop + visualViewport.height) - 12;
+  if (el.type === 'search' || box.top < b.top) body.scrollTop += box.top - b.top - 8; else if (box.bottom > low) body.scrollTop += Math.min(box.bottom - low, box.top - b.top - 8);
+  Object.assign(held, { el, at: body.scrollTop });
+}
+function letGo() {
+  if (held?.at != null) { const { body, at, from } = held; if (near(body.scrollTop, at) || (body.scrollTop < at && near(body.scrollTop, body.scrollHeight - body.clientHeight))) body.scrollTop = from; }
+  held = null;
+}
+if (matchMedia('(pointer:coarse)').matches && window.visualViewport) {
+  // Changes wait a moment: iOS moves the focus in the middle of a tap, and a button that moved under the finger would miss it.
+  for (const t of ['focusin', 'focusout']) document.addEventListener(t, () => {
+    const body = typed()?.closest('dialog.sheet .sheet-body'); if (body && body !== held?.body) { letGo(); held = { body, from: body.scrollTop }; }
+    clearTimeout(rest); rest = setTimeout(() => { const d = typed()?.closest('dialog.sheet'); if (!d) letGo(); for (const x of $$('dialog.typing')) if (x !== d) x.classList.remove('typing'); d?.classList.add('typing'); lift(); }, 350);
+  });
+  let tall = visualViewport.height; visualViewport.addEventListener('resize', () => { const was = tall; tall = visualViewport.height; if (tall < was - 1) lift(); });
+}
 
 $('#view').addEventListener('scroll', e => scrolled(e.target.scrollTop), { passive: true });
 
