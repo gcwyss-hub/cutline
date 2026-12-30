@@ -1,0 +1,87 @@
+import { S, weights, trended, plannedKg, endDay, day, eaten, weeklySets, sessions, liftOpt, toUnit, unit, average, savePhoto, dropPhoto, uid, refresh, doneThisWeek } from './state.js';
+import { dayKey, addDays, diffDays, weekOf, fromKey, round, clamp, isWork, e1rm, loadOf, weeklyRate, mean } from './calc.js';
+import { html, icon, on, sheet, toast, $, $$, n, n1, nice, signed } from './ui.js';
+import { timeChart, spark } from './chart.js';
+import { lossRate, settled } from './coach.js';
+import { MUSCLES, PRIORITY, KEY_LIFTS } from './program.js';
+import { strengthWeeks, TAPE, burned } from './today.js';
+import * as db from './store.js';
+
+const V = { tab: 'body', range: 42, week: 0, month: 0 };
+const span = first => { const to = dayKey(), min = first ? diffDays(first, to) : 0, len = V.range ? Math.min(V.range, Math.max(min, 13)) : Math.max(min, 13); return [addDays(to, -len), to]; };
+const stat = (l, v, sub) => html`<div class="stat"><small>${l}</small><span class="mid">${v}</span>${sub ? html`<small>${sub}</small>` : ''}</div>`;
+
+function body() {
+  if (S.cfg.hide.kg) return html`<p class="card empty">Weight is hidden. You can turn it back on in settings.</p>`;
+  const all = trended(), c = S.cfg; if (!all.length) return html`<section class="card empty"><p>Weigh in on a few mornings and your line starts here.</p><button class="btn main" data-do="logkg">Weigh in</button></section>`;
+  let [from, to] = span(all[0].day); if (c.phase === 'cut' && c.start && diffDays(c.start, to) < 14 && diffDays(all[0].day, to) < 14) { from = c.start < all[0].day ? c.start : all[0].day; to = addDays(from, 14); }
+  const t = all.filter(p => p.day >= from), last = all.at(-1), calm = settled(c.start, weights()), rate = weeklyRate(calm, 21), pct = lossRate(calm, dayKey()), burn = burned(), sure = pct !== null, plan = c.phase === 'cut' && c.goalKg ? Array.from({ length: diffDays(from, to) + 1 }, (_, i) => addDays(from, i)).filter(d => d >= c.start && d <= endDay()) : [];
+  const band = plan.map(d => { const p = plannedKg(d); return { day: d, lo: p - 0.35, hi: p + 0.35 }; }), left = c.goalKg ? last.trend - c.goalKg : null; let when = 'Shows after three weeks';
+  if (sure && left > 0 && pct > 0.1) { const wk = left / (pct / 100 * last.trend), a = addDays(dayKey(), Math.round(wk * 7 * 0.8)), b = addDays(dayKey(), Math.round(wk * 7 * 1.25)); when = `${nice(a, { day: 'numeric', month: 'short' })} to ${nice(b, { day: 'numeric', month: 'short' })}`; } else if (left !== null && left <= 0) when = 'You are there'; else if (sure) when = 'Not on this pace';
+  const waist = [...S.days.values()].filter(d => d.tape?.waist).sort((a, b) => a.day < b.day ? -1 : 1), changes = [7, 14, 28, 90].map(d => { const old = all.filter(p => p.day <= addDays(last.day, -d)).at(-1); return old && [d, last.trend - old.trend]; }).filter(Boolean);
+  return html`<section class="card"><header><div><small>Trend</small><div><span class="big">${last.trend.toFixed(1)}</span> <span>kg</span></div></div><small style="text-align:right">Scale ${last.day === dayKey() ? 'today' : nice(last.day, { day: 'numeric', month: 'short' })}<br><b style="color:var(--ink);font-size:16px">${last.kg.toFixed(1)}</b></small></header>
+      ${timeChart({ from, to, band, lines: [{ name: 'Scale', color: 'var(--dim)', points: t.map(p => ({ day: p.day, v: p.kg })), dots: true }, { name: 'Trend', color: 'var(--weigh)', points: t.map(p => ({ day: p.day, v: p.trend })) }], span: 3, height: 230, fmt: v => Number(v).toFixed(1), label: 'Bodyweight: scale readings, trend and plan' })}</section>
+    <div class="stats">${stat('Pace', sure ? `${signed(rate, 2)} kg` : '–', sure ? `a week, ${n(Math.abs(pct), 1)}% of bodyweight` : 'Needs three weeks of weigh-ins')}${stat(c.goalKg ? `To ${n(c.goalKg, 1)} kg` : 'Goal', left === null ? '–' : left > 0 ? `${left.toFixed(1)} kg` : 'Done', left === null ? 'Set one in settings' : when)}${c.hide.kcal ? '' : stat('You burn about', burn ? n(Math.round(burn / 10) * 10) : '–', burn ? 'kcal a day, from your own log' : 'Needs three weeks of food and weight')}${stat('Change', changes.length ? signed(changes.at(-1)[1]) : '–', changes.length ? `kg in ${changes.at(-1)[0]} days` : 'Shows after a week')}</div>
+    <section class="card"><header><h2>Waist</h2><button class="link" data-do="logtape">${icon('plus')}Measure</button></header>${waist.length > 1 ? timeChart({ from: waist[0].day, to: waist.at(-1).day, lines: [{ name: 'Waist', color: 'var(--weigh)', points: waist.map(d => ({ day: d.day, v: d.tape.waist })) }], span: 4, fmt: v => n(v, 1), label: 'Waist in centimetres' }) : html`<p class="say">${waist.length ? `${n1(waist[0].tape.waist)} cm on ${nice(waist[0].day)}. Measure again in two weeks to see a line.` : 'If the scale stalls but your waist shrinks, you are losing fat. Measure every two weeks.'}</p>`}
+      ${Object.keys(TAPE).filter(f => f !== 'waist').map(f => { const d = [...S.days.values()].filter(x => x.tape?.[f]).sort((a, b) => a.day < b.day ? -1 : 1); return d.length ? html`<div class="pick"><span>${TAPE[f]}</span><b>${n1(d.at(-1).tape[f])} cm${d.length > 1 ? html` <small>${signed(d.at(-1).tape[f] - d[0].tape[f])}</small>` : ''}</b></div>` : ''; })}</section>`;
+}
+function strength() {
+  if (!S.workouts.length) return html`<p class="card empty">Finish a workout and your strength shows up here.</p>`;
+  const mon = addDays(weekOf(dayKey()), -7 * V.week), sets = weeklySets(mon), order = [...PRIORITY, ...Object.keys(MUSCLES).filter(m => !PRIORITY.includes(m))].filter(m => sets[m] || PRIORITY.includes(m)), max = Math.max(12, ...Object.values(sets)), idx = strengthWeeks(), first = new Date(); first.setDate(1); first.setMonth(first.getMonth() - V.month); first.setHours(12);
+  const m0 = dayKey(first), pad = (first.getDay() + 6) % 7, len = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(), hit = new Set(S.workouts.map(w => w.day));
+  const count = {}; for (const w of S.workouts) for (const e of w.ex) count[e.id] = (count[e.id] || 0) + 1;
+  const lifts = [...KEY_LIFTS.filter(id => count[id]), ...Object.keys(count).filter(id => !KEY_LIFTS.includes(id)).sort((a, b) => count[b] - count[a])].map(id => { const v = sessions(id).filter(s => !s.w.easy).reverse().map(s => Math.max(0, ...s.sets.filter(isWork).map(x => e1rm(loadOf(x.kg, liftOpt(id, s.w.day)), x.reps) || 0))).filter(x => x); return { id, v }; }).filter(l => l.v.length).slice(0, 10);
+  const word = v => { if (v.length < 2) return 'First session'; const a = mean(v.slice(-2)), b = mean(v.length > 3 ? v.slice(-4, -2) : v.slice(0, 1)), d = (a / b - 1) * 100; return d > 1 ? `Up ${n(d, 1)}%` : d < -3 ? `Down ${n(-d, 1)}%` : 'Held'; };
+  const best = S.workouts.flatMap(w => w.ex.flatMap(e => e.sets.filter(s => s.pr?.length).map(s => ({ w, id: e.id, s })))).reverse().slice(0, 6);
+  return html`${idx.length > 1 ? html`<section class="card"><small>Strength on your main lifts</small><div><span class="big">${Math.round(idx.at(-1).v)}</span> <span>% of your first two weeks</span></div><p class="say">${idx.at(-1).v >= 98 ? 'Holding. On a cut, that is a win: it means you are keeping muscle.' : idx.at(-1).v >= 95 ? 'A little down. Normal for one week. Watch sleep and protein.' : 'Down more than 5%. If next week looks the same, eat a bit more or take an easy week.'}</p></section>` : ''}
+    <section class="card"><header><h2>Estimated max</h2><small>${unit()}</small></header><div class="list">${lifts.map(l => html`<button class="row" data-do="exinfo" data-id="${l.id}"><span class="grow">${l.id}<small>${word(l.v)}</small></span>${spark(l.v.slice(-10), 'var(--train)')}<span class="num">${n(toUnit(l.v.at(-1)))}</span></button>`)}</div><small>Counts bodyweight for pull-ups and dips.</small></section>
+    <section class="card"><header><div><h2>Sets per muscle</h2><small>${V.week === 0 ? 'This week so far' : `Week of ${nice(mon, { day: 'numeric', month: 'short' })}`}</small></div><button class="round" data-do="pweek" data-d="1" aria-label="Week before">${icon('left')}</button><button class="round" data-do="pweek" data-d="-1" aria-label="Week after" ${V.week === 0 ? 'disabled' : ''}>${icon('right')}</button></header>
+      <div>${order.map(m => html`<div class="hbar"><span>${MUSCLES[m]}</span><div class="meter" style="--c:var(--train);--v:${(sets[m] || 0) / max}"><i></i></div><b>${n(sets[m] || 0, 1)}</b></div>`)}</div><small>A helping muscle counts as half a set. Aim for 10 or more on the first four, which shape the V.</small></section>
+    <section class="card"><header><div><h2>${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2><small>${[...hit].filter(d => d.slice(0, 7) === m0.slice(0, 7)).length} training days</small></div><button class="round" data-do="pmonth" data-d="1" aria-label="Month before">${icon('left')}</button><button class="round" data-do="pmonth" data-d="-1" aria-label="Month after" ${V.month === 0 ? 'disabled' : ''}>${icon('right')}</button></header>
+      <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => html`<small>${d}</small>`)}${Array.from({ length: pad }, () => html`<span></span>`)}${Array.from({ length: len }, (_, i) => { const k = addDays(m0, i); return html`<span class="${hit.has(k) ? 'hit' : ''} ${k > dayKey() ? 'off' : ''} ${k === dayKey() ? 'today' : ''}">${i + 1}</span>`; })}</div></section>
+    ${best.length ? html`<section class="card"><h2>Latest records</h2><div class="list">${best.map(b => html`<div class="row">${icon('trophy')}<span class="grow">${b.id}<small>${b.s.pr[0]}, ${nice(b.w.day, { day: 'numeric', month: 'short' })}</small></span><span class="num">${b.s.kg ? n(toUnit(b.s.kg), 1) : 'BW'} × ${b.s.reps}</span></div>`)}</div></section>` : ''}`;
+}
+function habits() {
+  const first = [...S.days.keys()].sort()[0]; if (!first) return html`<p class="card empty">Log food, steps or sleep and your averages show here.</p>`;
+  const [from, to] = span(first), days = Array.from({ length: diffDays(from, to) + 1 }, (_, i) => addDays(from, i)), c = S.cfg;
+  // Today is still going, so it is drawn but not judged. Last night's sleep is finished, so that counts.
+  const block = (title, get, goal, color, fmt, say, live = true) => { const pts = days.map(d => ({ day: d, v: get(d) || 0 })).filter(p => p.v > 0); if (!pts.length) return ''; const past = pts.filter(p => p.day < to), use = live && past.length ? past : pts, avg = mean(use.map(p => p.v)), hits = use.filter(p => p.v >= goal).length; return html`<section class="card"><header><div><h2>${title}</h2><small>${say(hits, use.length, use)}</small></div><div style="text-align:right"><span class="mid">${fmt(avg)}</span><br><small>average</small></div></header>${timeChart({ from, to, cols: { name: title, color: `var(${color})`, points: pts }, ref: { name: `Target ${fmt(goal)}`, v: goal }, zero: true, height: 150, fmt, label: `${title} by day` })}</section>`; };
+  const at = (h, d) => `At or above target on ${h} of ${d} days`;
+  return html`${c.hide.kcal ? '' : block('Calories', d => day(d).skip ? 0 : eaten(d).k, c.kcal, '--food', v => n(v), (h, d, use) => `Within 10% of target on ${use.filter(p => Math.abs(p.v - c.kcal) <= c.kcal * 0.1).length} of ${d} days`)}
+    ${block('Protein, g', d => day(d).skip ? 0 : eaten(d).p, c.protein, '--food', v => n(v), at)}${block('Steps', d => day(d).steps, c.steps, '--steps', v => n(v), at)}${block('Sleep, hours', d => day(d).sleep, c.sleep, '--sleep', v => n(v, 1), at, false)}${block('Water, litres', d => (day(d).water ?? 0) / 1000, c.water / 1000, '--water', v => n(v, 1), at)}`;
+}
+
+/* ---------- photos: only ever on this phone ---------- */
+const urls = new Map(), pick = new Set();
+async function urlOf(id) { if (!urls.has(id)) { const p = await db.get('photos', id); if (!p) return ''; urls.set(id, URL.createObjectURL(new Blob([p.data], { type: p.type }))); } return urls.get(id); }
+export const fillPhotos = (root = document) => $$('img[data-photo]:not([src])', root).forEach(async img => { const u = await urlOf(img.dataset.photo); if (u) img.src = u; });
+const POSE = { front: 'Front', side: 'Side', back: 'Back' };
+function photos() {
+  const list = [...S.photos].reverse();
+  return html`<section class="card"><div class="pair"><button class="btn main" data-do="photoadd">${icon('camera')}Add photo</button><button class="btn" data-do="compare" ${list.length < 2 ? 'disabled' : ''}>Compare</button></div><p class="say">${list.length ? 'Tap a photo to open it.' : 'Same spot, same light, before training, every two weeks.'} Photos never leave this phone unless you put them in a backup.</p></section>
+    ${list.length ? html`<div class="photos">${list.map(p => html`<button data-do="photo" data-id="${p.id}" aria-label="${POSE[p.pose]} photo, ${nice(p.day)}"><img data-photo="${p.id}" alt=""><span>${nice(p.day, { day: 'numeric', month: 'short' })}, ${POSE[p.pose].toLowerCase()}</span></button>`)}</div>` : ''}`;
+}
+async function shrink(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }), f = Math.min(1, 1400 / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * f); cv.height = Math.round(bmp.height * f); cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close?.();
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.84)); return blob.arrayBuffer();                       // raw bytes: iPhones can lose a stored File after the app closes. Redrawing also drops the location data.
+}
+on({
+  photoadd: () => {
+    let pose = 'front'; const k = S.day, s = sheet('Progress photo', ''), draw = () => s.set(html`<div class="chips wrap">${Object.entries(POSE).map(([p, t]) => html`<button class="chip" data-do="ppose" data-p="${p}" aria-pressed="${pose === p}">${t}</button>`)}</div><p class="say">Stand relaxed, camera at chest height, same distance each time.</p><label class="btn main">${icon('camera')}Take or choose a photo<input class="sr" type="file" accept="image/*" data-change="pfile"></label>`);
+    draw(); on({ ppose: el => { pose = el.dataset.p; draw(); }, pfile: async el => { const file = el.files[0]; if (!file) return; try { const data = await shrink(file); if (await savePhoto({ id: uid(), day: k, pose, type: 'image/jpeg', data })) { s.close(); V.tab = 'photos'; refresh(); toast('Photo saved on this phone'); } } catch { toast('That photo could not be read. Try another one'); } } });
+  },
+  photo: el => { const p = S.photos.find(x => x.id === el.dataset.id), w = trended().filter(t => t.day <= p.day).at(-1), s = sheet(nice(p.day), html`<div class="compare" style="--x:100%"><img data-photo="${p.id}" alt="${POSE[p.pose]} progress photo"></div><p class="say">${POSE[p.pose]}${w && !S.cfg.hide.kg ? `, trend weight ${w.trend.toFixed(1)} kg` : ''}</p><button class="btn quiet bad" data-do="photodel">Delete photo</button>`); fillPhotos(s.el);
+    on({ photodel: async () => { const full = await db.get('photos', p.id); s.close(); dropPhoto(p.id); refresh(); toast('Photo deleted', () => { savePhoto(full).then(refresh); }); } }); },
+  compare: () => {
+    const l = S.photos; let b = l.at(-1), a = l.find(p => p.pose === b.pose && p.id !== b.id) ?? l[0]; const s = sheet('Compare', '', { cls: 'full' });
+    const draw = () => { s.set(html`<div class="pair">${[['a', a, 'Before'], ['b', b, 'After']].map(([k, p, t]) => html`<label class="field"><span>${t}</span><select data-change="cmp" data-k="${k}">${l.map(x => html`<option value="${x.id}" ${x.id === p.id ? html`selected` : ''}>${nice(x.day, { day: 'numeric', month: 'short', year: '2-digit' })}, ${POSE[x.pose].toLowerCase()}</option>`)}</select></label>`)}</div><div class="compare" style="--x:50%"><img data-photo="${a.id}" alt="Before"><img class="over" data-photo="${b.id}" alt="After"></div><input type="range" min="0" max="100" value="50" data-input="cmpx" aria-label="Slide between before and after"><small class="center">${diffDays(a.day, b.day)} days apart</small>`); fillPhotos(s.el); };
+    draw(); on({ cmp: el => { const p = l.find(x => x.id === el.value); if (el.dataset.k === 'a') a = p; else b = p; draw(); }, cmpx: el => $('.compare', s.el).style.setProperty('--x', `${el.value}%`) });
+    s.el.addEventListener('pointermove', e => { const b = e.buttons && e.target.closest('.compare'); if (!b) return; const r = b.getBoundingClientRect(), v = clamp((e.clientX - r.left) / r.width * 100, 0, 100); b.style.setProperty('--x', `${v}%`); $('[data-input=cmpx]', s.el).value = v; });
+  },
+  ptab: el => { V.tab = el.dataset.t; refresh(); $('#view').scrollTop = 0; }, prange: el => { V.range = +el.dataset.r; refresh(); },
+  pweek: el => { V.week = Math.max(0, V.week + +el.dataset.d); refresh(); }, pmonth: el => { V.month = Math.max(0, V.month + +el.dataset.d); refresh(); },
+});
+export function progressView() {
+  return html`<div class="page"><div class="head"><h1>Progress</h1></div><div class="chips">${[['body', 'Body'], ['strength', 'Strength'], ['habits', 'Habits'], ['photos', 'Photos']].map(([k, t]) => html`<button class="chip" data-do="ptab" data-t="${k}" aria-pressed="${V.tab === k}">${t}</button>`)}</div>
+    ${V.tab === 'body' && weights().length || V.tab === 'habits' ? html`<div class="chips">${[[14, '2 weeks'], [42, '6 weeks'], [90, '3 months'], [0, 'All']].map(([r, t]) => html`<button class="chip" data-do="prange" data-r="${r}" aria-pressed="${V.range === r}">${t}</button>`)}</div>` : ''}${{ body, strength, habits, photos }[V.tab]()}</div>`;
+}
