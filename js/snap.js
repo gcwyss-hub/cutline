@@ -1,6 +1,6 @@
 // Snap a plate and it logs itself. The photo is saved first, so it survives no signal, a locked phone or a closed app.
 import { S, day, setDay, refresh, uid, sum, saveSnap, dropSnap, setAi, forgetAi } from './state.js';
-import { html, icon, on, sheet, ask, toast, $, n, closeAll } from './ui.js';
+import { html, icon, on, run, sheet, ask, toast, $, n, closeAll } from './ui.js';
 import { MEALS, nowMeal, food, item, pool, portionText } from './food.js';
 import { read, check, explain, connect, spread, handText, LINES } from './ai.js';
 
@@ -39,7 +39,7 @@ async function work(id) {
     if (lock === null || !snap(id)) return;                                                                // another open copy of the app has it
     const s = snap(id);
     try { const got = await read(s.imgs, { meal: MEALS[s.meal], note: s.note, names: names(), now: now(s) }, stop.signal); if (snap(id)) await keep(id, got); }
-    catch (e) { const w = await explain(e), cur = snap(id), why = w.wait && cur && entries(id, cur.day).length ? `${w.say.split('. ')[0]}. What was logged stays. Tap Send to try again.` : w.say; if (cur) await saveSnap({ ...cur, state: entries(id, cur.day).length ? 'done' : w.wait && cur.tries < 3 ? 'wait' : 'fail', tries: cur.tries + 1, why, key: !!w.key }); if (snap(id)?.state === 'wait' && cur.tries < 2) setTimeout(() => { const s = snap(id); if (s?.state === 'wait' && s.tries === cur.tries + 1 && ready() && navigator.onLine !== false) work(id); }, 6e4 * 4 ** cur.tries); if (!view || view.id !== id) toast(why); }
+    catch (e) { const w = await explain(e), cur = snap(id), why = w.wait && cur && entries(id, cur.day).length ? `${w.say.split('. ')[0]}. What was logged stays. Tap Send to try again.` : w.say; if (cur) await saveSnap({ ...cur, state: entries(id, cur.day).length ? 'done' : w.wait && cur.tries < 9 ? 'wait' : 'fail', tries: cur.tries + 1, why, key: !!w.key }); if (snap(id)?.state === 'wait' && cur.tries < 2) setTimeout(() => { const s = snap(id); if (s?.state === 'wait' && s.tries === cur.tries + 1 && ready() && navigator.onLine !== false) work(id); }, 6e4 * 4 ** cur.tries); if (!view || view.id !== id) toast(why); }
   };
   try { await (navigator.locks ? navigator.locks.request(`cutline-${id}`, { ifAvailable: true }, go) : go()); } finally { busy.delete(id); show(id); refresh(); }
 }
@@ -64,7 +64,7 @@ async function undo(id) { const s = snap(id); if (!s) return; const d = day(s.da
 // Photos that were waiting for signal are read when the app opens or the signal comes back. Finished ones are thrown away after two days.
 export function catchUp() {
   for (const s of S.snaps) if (s.state === 'done' && s.t < Date.now() - 2 * 864e5 && !busy.has(s.id) && view?.id !== s.id) dropSnap(s.id);
-  if (ready() && navigator.onLine !== false) for (const s of S.snaps) if (s.state === 'wait' && s.tries < 4) work(s.id);
+  if (ready() && navigator.onLine !== false) for (const s of S.snaps) if (s.state === 'wait' && s.tries < 10) work(s.id);
 }
 addEventListener('online', catchUp);
 
@@ -92,6 +92,7 @@ export function open(id) {
       <button class="btn main" data-do="close">Done</button><button class="btn quiet bad" data-do="snapdrop">${icon('trash')}Take it out of my log</button>`);
   } };
   view.draw();
+  s.el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'snapnote') { e.target.blur(); run('snaptell'); } });
 }
 const tell = (p, label) => html`<div class="tell"><label class="field"><span>${label}</span><input id="snapnote" value="${p.note}" maxlength="200" autocomplete="off" enterkeyhint="send" placeholder="2 rotis, cooked in ghee, ate half"></label><button class="btn slim" data-do="snaptell" ${busy.has(p.id) ? html`disabled` : ''}>Send</button></div>`;
 // The oil in a curry is the biggest thing a photo hides, so the guess is shown and can be changed a teaspoon at a time.
@@ -104,8 +105,8 @@ const again = async note => { const p = snap(view.id); if (busy.has(p.id)) retur
   await saveSnap({ ...p, out, note: note.slice(0, 400), state: entries(p.id, p.day).length ? 'done' : 'wait', tries: 0, why: '', key: false, question: '', answers: [] }); work(p.id); };
 on({
   snap: el => pick('cam', el?.dataset?.m), snaplib: el => pick('lib', el?.dataset?.m),
-  snapopen: el => open(el.dataset.id), snapless: nudge(-1), snapmore: nudge(1), snapdry: oil(-1), snapoily: oil(1), snapstop: () => busy.get(view?.id)?.abort(), snapretry: () => again(snap(view.id).note),
-  snaptell: () => { const v = $('#snapnote').value.trim(); if (!v) return $('#snapnote').focus(); again(v); }, snapanswer: el => { const p = snap(view.id), box = $('#snapnote'), said = box.value.trim(); box.value = box.defaultValue = said; again([said, `${p.question} ${p.answers[+el.dataset.i]}`].filter(Boolean).join('. ')); },
+  snapopen: el => open(el.dataset.id), snapless: nudge(-1), snapmore: nudge(1), snapdry: oil(-1), snapoily: oil(1), snapstop: () => busy.get(view?.id)?.abort(), snapretry: () => again($('#snapnote').value.trim()),
+  snaptell: () => { const v = $('#snapnote').value.trim(); if (!v) return $('#snapnote').focus(); again(v); }, snapanswer: el => { const p = snap(view.id); if (!p.question) return; const box = $('#snapnote'), said = box.value.trim(); box.value = box.defaultValue = said; again([said, `${p.question} ${p.answers[+el.dataset.i]}`].filter(Boolean).join('. ')); },
   snapmeal: async el => { const p = snap(view.id), meal = +el.dataset.m; await saveSnap({ ...p, meal }); if (entries(p.id, p.day).length) await setDay({ food: day(p.day).food.map(f => f.pic === p.id ? { ...f, meal } : f) }, p.day); refresh(); view.draw(); },
   snapdrop: async () => { const p = snap(view.id), gone = entries(p.id, p.day), pic = day(p.day).pics?.[p.id]; busy.get(p.id)?.abort(); await undo(p.id); view?.draw(); toast('Taken out', async () => { await saveSnap(p); if (gone.length) await setDay({ food: [...(day(p.day).food ?? []), ...gone], pics: { ...day(p.day).pics, [p.id]: pic } }, p.day); refresh(); }); },
 });

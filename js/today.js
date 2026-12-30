@@ -17,8 +17,9 @@ export function strengthWeeks() {
   return out;
 }
 // Calories burned, from the log. The first week of a phase is left out, because that is water.
-export const burned = () => measuredBurn(settled(S.cfg.start, weights()), settled(S.cfg.start, intake()));
-export const cards = () => advice({ cfg: S.cfg, today: dayKey(), days: [...S.days.values()].map(d => ({ ...d, kcal: d.skip ? 0 : eaten(d.day).k })), lifts: strengthWeeks().slice(0, -1).map(w => w.v), lastPhoto: S.photos.at(-1)?.day ?? null, logs: [...S.days.keys()].filter(logged).length })
+// Water comes back in a week off the cut and looks like a slower burn, so for four weeks only the days before it count.
+export const burned = () => { const r = S.cfg.rested, calm = l => settled(S.cfg.start, l).filter(d => !(r >= S.cfg.start && diffDays(r, dayKey()) < 28 && d.day >= r)); return measuredBurn(calm(weights()), calm(intake())); };
+export const cards = () => advice({ cfg: S.cfg, today: dayKey(), days: [...S.days.values()].map(d => ({ ...d, kcal: d.skip ? 0 : eaten(d.day).k })), lifts: strengthWeeks().filter(w => w.week < weekNo()).map(w => w.v), lastPhoto: S.photos.at(-1)?.day ?? null, logs: [...S.days.keys()].filter(logged).length })
   .filter(c => !(S.cfg.dismiss?.[c.id] >= dayKey()));
 const checkinDue = () => S.cfg.start && diffDays(S.cfg.start, dayKey()) >= 5 && !Array.from({ length: 7 }, (_, i) => addDays(weekOf(dayKey()), i)).some(k => day(k).checkin);
 // One half-logged day bends three weeks of averages, so ask about it once.

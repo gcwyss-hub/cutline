@@ -42,14 +42,14 @@ export function advice({ cfg, today, days, lifts = [], lastPhoto = null, logs = 
     else if (rate !== null && rate > 1 && (before ?? 0) > 1) add(3, 'fast', 'act', 'You are losing faster than planned', `About ${round(rate, 1)}% a week, for two weeks. Add a little food, mostly carbs, to protect muscle.`, { do: 'kcal', to: 200, label: 'Add 200 kcal' });
     else if (rate !== null && rate < 0.25 && lossRate(weights, today) < 0.25 && since >= 21 && !(cfg.rested && diffDays(cfg.rested, today) < 28)) {
       const eat = Array.from({ length: 21 }, (_, i) => by.get(addDays(today, -i - 1))?.kcal || 0).filter(k => k > 0), floor = softFloor(now), burn = measuredBurn(calm, settled(cfg.start, days.filter(d => d.kcal > 0)));
-      if (eat.length >= 17 && cfg.kcal - 100 >= floor && !(burn && burn - (cfg.kcal - 100) > 500)) add(5, 'slow', 'act', 'Weight has barely moved in three weeks', 'First check the things that are easy to miss: oil, ghee, chai, sauces and weekend meals. If all of it is logged, take off 100 kcal.', { do: 'kcal', to: -100, label: 'Take off 100 kcal' });
+      if (eat.length >= 17 && cfg.kcal - 100 >= floor && !(burn && burn - (cfg.kcal - 100) > 500)) add(5, 'slow', 'act', 'Weight has barely moved in three weeks', `First check the things that are easy to miss: oil, ghee, chai, sauces and weekend meals. If all of it is logged, ${cfg.hide?.kcal ? 'eat a little less' : 'take off 100 kcal'}.`, { do: 'kcal', to: -100, label: 'Take off 100 kcal' });
       else if (eat.length < 17) add(5, 'log', 'info', 'Weight has barely moved in three weeks', `Food is logged on ${eat.length} of the last 21 days, so it is too early to change calories. Log every day this week first.`);
     }
   }
   if (cutting) {
-    const floor = now ? softFloor(now) : 1800, low = week.filter(d => d.kcal > 0 && d.kcal < Math.min(floor, cfg.kcal - 1));
+    const floor = Math.min(now ? softFloor(now) : 1800, Math.round(cfg.kcal * 0.09) * 10), low = week.filter(d => d.kcal > 0 && d.kcal < floor);
     if (low.length >= 3) add(3, 'low', 'care', 'You are eating less than planned', `${low.length} of the last 7 days came in under ${cfg.hide?.kcal ? 'what your body needs' : `${floor.toLocaleString('en')} kcal`}. If that is everything you ate, eat more. Going lower costs muscle and energy, and does not speed up fat loss much.`);
-    if (lifts.length >= 2 && lifts.slice(-2).every(l => l < 95)) add(4, 'strength', 'act', 'Your main lifts are slipping', 'Down more than 5% for two weeks. Check sleep and protein first. If both are fine, add 150 kcal or take an easy week.', { do: 'deload', label: 'Take an easy week' });
+    if (lifts.length >= 2 && lifts.slice(-2).every(l => l < 95)) add(4, 'strength', 'act', 'Your main lifts are slipping', `Down more than 5% for two weeks. Check sleep and protein first. If both are fine, ${cfg.hide?.kcal ? 'eat a little more' : 'add 150 kcal'} or take an easy week.`, { do: 'deload', label: 'Take an easy week' });
     if (poor(checks[0]) && poor(checks[1]) && diffDays(checks[1].day, today) < 21) add(3, 'break', 'care', 'Take a week at maintenance', 'Two rough check-ins in a row. A week of eating at maintenance costs you almost nothing and usually fixes it.', { do: 'kcal', to: 500, label: 'Add 500 kcal for a week' });
     if (since < 14 && weights.length) add(8, 'water', 'info', 'Early drops are mostly water', 'The first two weeks move fast because you carry less water, stored carbs and food. Your real fat-loss pace shows from week 3.');
   }

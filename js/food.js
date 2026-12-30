@@ -122,7 +122,7 @@ function portion(f, { q, u, oil = 0, meal, save, go, drop }) {
   draw();
   on({ pk: el => { press(p, el.dataset.k); draw(); }, pq: el => { p.str = el.dataset.q; p.fresh = true; draw(); }, pm: el => { meal = +el.dataset.m; draw(); }, poil: () => { oil = (oil + 1) % 4; draw(); },
     pu: el => { if (el.dataset.u === u) return; const v = val(); u = el.dataset.u; p.str = String(round(u === 'g' ? v * f.g : v / f.g, u === 'g' ? 0 : 2) || 1); p.step = u === 'g' ? 10 : 0.5; p.fresh = true; draw(); },
-    pstar: () => { star = !star; const old = S.foods.get(f.id), now = current(f.id); saveFood(now?.was === f.id ? { ...now, fav: star } : BASE.has(f.id) ? { ...(old ?? { id: f.id, kind: 'use', log: [] }), fav: star } : { kind: 'food', ...f, ...old, fav: star }); draw(); },
+    pstar: () => { star = !star; const old = S.foods.get(f.id), now = current(f.id); saveFood(now?.was === f.id ? { ...now, fav: star } : BASE.has(f.id) ? { ...(old ?? { id: f.id, kind: 'use', log: [] }), fav: star } : { kind: 'food', ...f, ...old, fav: star }); draw(); A.draw?.(); },
     pfix: () => { s.close(); foodForm(f); }, pdrop: () => { s.close(); drop(); }, pdel: () => { const old = S.foods.get(f.id); s.close(); dropFood(f.id); A.draw?.(); toast('Deleted. What you logged stays', () => { saveFood(old); A.draw?.(); }); },
     pgo: () => { const v = val(); if (!(v > 0)) return toast('How much did you have?'); if (item(f, v, u, oil).k > 6000) return toast('That is far too much food for one entry. Check the amount'); s.close(); go(item(f, v, u, oil), meal, v, u); } });
 }

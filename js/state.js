@@ -16,19 +16,22 @@ export const listen = (change, fail) => { onChange = change; onFail = fail; };
 export const refresh = () => onChange();
 // Other open copies of the app reload when this one saves, so an old copy cannot write over newer data.
 const wire = 'BroadcastChannel' in globalThis ? new BroadcastChannel('cutline') : null;
-let held = Promise.resolve();                                                      // a save being retried here must land before another copy's data is read
-if (wire) wire.onmessage = async () => { await held; await load(); onChange(); };
+let held = Promise.resolve(), saves = 0;                                           // a save made or retried here must land before the data is read again
+if (wire) wire.onmessage = async () => { try { await load(); } catch { await new Promise(r => setTimeout(r, 300)); await load(); } onChange(); };
 
 export const told = () => wire?.postMessage('saved');
 // iOS can stop the storage of an app in the background, so a save that fails is tried once more. By then something newer may
 // have been saved, so each job reads what to write at the moment it runs.
 async function save(job, again = true) {
+  saves++;
   try { await job(); told(); return true; }
   catch (e) { if (again && e?.name !== 'QuotaExceededError') { const next = new Promise(r => setTimeout(r, 300)).then(() => save(job, false)); held = Promise.allSettled([held, next]); return next; } onFail(e?.name === 'QuotaExceededError' ? 'Your phone is out of space, so that was not saved.' : 'That was not saved. Close the app fully, open it and try again.'); return false; }
 }
 
 export async function load() {
-  const [kv, days, workouts, foods, photos, local] = await Promise.all(['kv', 'days', 'workouts', 'foods', 'photos', 'local'].map(db.all));
+  let rows, at, wait;
+  do { wait = held; await wait; at = saves; rows = await Promise.all(['kv', 'days', 'workouts', 'foods', 'photos', 'local'].map(db.all)); } while (at !== saves || wait !== held);   // something was saved while reading, so read again
+  const [kv, days, workouts, foods, photos, local] = rows;
   const get = k => kv.find(r => r.k === k)?.v;
   S.cfg = { ...DEFAULTS, ...get('cfg') };
   S.cfg.program ??= structuredClone(PROGRAM);

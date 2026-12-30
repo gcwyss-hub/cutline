@@ -14,7 +14,7 @@ let tab = 'today', shown = dayKey();
 const VIEWS = { today: todayView, train: trainView, food: foodView, progress: progressView }, TABS = [['today', 'Today', 'home'], ['train', 'Train', 'bar'], ['food', 'Food', 'food'], ['progress', 'Progress', 'chart']];
 
 function render() {
-  stuck = false;
+  stuck = false; if (L.pad && !S.active?.ex[L.pad.e]?.sets[L.pad.s]) L.pad = null;                // another open copy finished or changed this workout
   const view = $('#view'), live = S.active && L.open, intro = mustInstall() ? installView : !S.cfg.ready ? setupView : null, at = document.activeElement?.closest?.('#shell') && document.activeElement;
   const key = at?.dataset && Object.entries(at.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
   paint(view, intro ? intro() : live ? liveView() : VIEWS[tab]());
@@ -27,6 +27,18 @@ function render() {
   fillPhotos(); tick();
 }
 on({ tab: el => { const same = tab === el.dataset.t; tab = el.dataset.t; if (tab === 'today' && same) S.day = dayKey(); render(); $('#view').scrollTop = 0; }, plus: plusSheet });
+
+/* ---------- the edges of the screen, for an iPhone Home Screen app ---------- */
+// Safari's page zoom shrinks the space kept for the clock and home bar, iOS blurs a band under the clock, and the app can start one clock bar short of the bottom.
+const root = document.documentElement, edge = document.body.appendChild(Object.assign(document.createElement('i'), { id: 'edge' }));
+function edges() {
+  const upright = innerHeight > innerWidth, phone = navigator.standalone === true && Math.min(screen.width, screen.height) < 500, wide = root.clientWidth / (upright ? Math.min : Math.max)(screen.width, screen.height);
+  const z = phone && wide > .3 && wide < 2.1 && Math.abs(wide - 1) > .02 ? wide : 1, short = $('#shell').getBoundingClientRect().bottom - edge.getBoundingClientRect().bottom;
+  for (const [k, v] of [['--z', z.toFixed(3)], ['--fog', phone && upright ? .4 : 0], ['--gap', `${phone && short > 1 && short < 90 * z ? Math.round(short) : 0}px`]]) if (root.style.getPropertyValue(k) !== String(v)) root.style.setProperty(k, v);
+}
+const still = () => { if ((scrollY || scrollX) && !document.activeElement?.matches?.('input,textarea')) scrollTo(0, 0); };             // only #view and the sheets scroll, never the page behind them
+addEventListener('scroll', still); addEventListener('focusout', () => setTimeout(still, 60));
+edges(); addEventListener('resize', edges); addEventListener('pageshow', edges); for (const ms of [300, 1000, 2500]) setTimeout(edges, ms);   // iOS corrects its first measurement within about a second
 
 $('#view').addEventListener('scroll', e => scrolled(e.target.scrollTop), { passive: true });
 
@@ -45,7 +57,8 @@ async function updates() {
 // The day turns over by itself. A sheet left open since yesterday would save to yesterday, so coming back after a while closes it.
 let hidden = Date.now(), stuck = false;                                            // stuck: the storage did not open, so there is nothing to draw
 function newDay(back) {
-  if (stuck || document.visibilityState !== 'visible' || shown === dayKey()) return;
+  if (stuck) { S.day = shown = dayKey(); return; }
+  if (document.visibilityState !== 'visible' || shown === dayKey()) return;
   if ($('dialog[open]')) { if (!back) return; closeAll(); }
   if (back || S.day === shown) S.day = dayKey(); shown = dayKey(); endBreak(); if (!L.pad) render();
 }

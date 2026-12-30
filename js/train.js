@@ -127,6 +127,7 @@ export const setCount = w => w.ex.reduce((s, e) => s + e.sets.filter(isWork).len
 export const prs = w => w.ex.flatMap(e => e.sets.filter(s => s.pr?.length).map(s => ({ id: e.id, s, pr: s.pr })));
 // An edit can make or break a record, so they are worked out again against what came before that workout.
 const rescore = w => { for (const e of w.ex) { const old = sessions(e.id, w.id).filter(o => o.w.start < w.start).flatMap(o => o.sets); e.sets.forEach((s, i) => { s.pr = s.t === 'w' || !old.length ? [] : beats(s, [...old, ...e.sets.slice(0, i)], liftOpt(e.id, w.day)); }); } };
+const rescoreAfter = async (from, skip) => { for (const o of S.workouts.filter(x => x.start > from && x.id !== skip)) { const c = structuredClone(o); rescore(c); if (JSON.stringify(c.ex) !== JSON.stringify(o.ex)) await saveWorkout(c); } };
 function finish() {
   const a = S.active, ex = a.ex.map(e => ({ ...e, sets: e.sets.filter(s => s.done) })).filter(e => e.sets.length);
   if (!ex.length) return run0();
@@ -146,7 +147,7 @@ function finish() {
     w.note = $('#wnote').value.trim();
     if (!await saveWorkout(w)) return;                                          // keep the live workout if it could not be stored
     // A corrected weight can make or break records set after it.
-    if (a.editing) for (const o of S.workouts.filter(x => x.start > Math.min(a.start, w.start) && x.id !== w.id)) { const c = structuredClone(o); rescore(c); if (JSON.stringify(c.ex) !== JSON.stringify(o.ex)) await saveWorkout(c); }
+    if (a.editing) await rescoreAfter(Math.min(a.start, w.start), w.id);
     const cfg = {};
     if (!a.editing && w.inOrder) cfg.nextIdx = (a.planIdx + 1) % S.cfg.program.length;           // a day done out of order leaves the skipped one waiting
     if ($('#wplan')?.checked) cfg.program = S.cfg.program.map((p, i) => i !== a.planIdx ? p : { ...p, ex: w.ex.map(e => ({ id: e.id, sets: Math.max(1, e.sets.filter(s => s.t !== 'w').length), lo: e.lo, hi: e.hi, rir: p.ex.find(q => q.id === e.id)?.rir ?? e.own ?? e.rir, rest: e.rest })) });
@@ -181,7 +182,7 @@ on({
     on({
       editw: () => { if (S.active) return toast('Finish the open workout first'); S.active = { ...structuredClone(w), editing: true, rest: null, ex: structuredClone(w.ex).map(e => ({ ...e, text: 'Tap any number to change it' })) }; L.open = true; saveActive(); closeAll(); refresh(); $('#view').scrollTop = 0; },
       againw: () => { if (S.active) return toast('Finish the open workout first'); S.active = { id: uid(), day: dayKey(), planIdx: null, name: w.name, start: Date.now(), rest: null, easy: !!easy() || undefined, ex: w.ex.map(e => makeEx({ ...loose(e.id), sets: Math.max(1, e.sets.filter(isWork).length), lo: e.lo ?? 8, hi: e.hi ?? 12, rir: e.own ?? S.cfg.program.flatMap(d => d.ex).find(q => q.id === e.id)?.rir ?? e.rir ?? 1, rest: e.rest ?? 90, ...(w.easy && easy() ? { own: e.own } : {}) })) }; L.open = true; wakeAudio(); keepAwake(); saveActive(); closeAll(); refresh(); $('#view').scrollTop = 0; },
-      delw: () => { const was = S.cfg.nextIdx, len = S.cfg.program.length; s.close(); dropWorkout(w.id); if (w.inOrder && w.planIdx < len && was % len === (w.planIdx + 1) % len && !S.workouts.some(x => x.inOrder && x.start > w.start)) setCfg({ nextIdx: w.planIdx }); refresh(); toast('Workout deleted', () => { saveWorkout(w); setCfg({ nextIdx: was }); refresh(); }); },
+      delw: () => { const was = S.cfg.nextIdx, len = S.cfg.program.length; s.close(); dropWorkout(w.id); rescoreAfter(w.start).then(refresh); if (w.inOrder && w.planIdx < len && was % len === (w.planIdx + 1) % len && !S.workouts.some(x => x.inOrder && x.start > w.start)) setCfg({ nextIdx: w.planIdx }); refresh(); toast('Workout deleted', () => { saveWorkout(w); rescoreAfter(w.start, w.id).then(refresh); setCfg({ nextIdx: was }); refresh(); }); },
     });
   },
 });
@@ -210,7 +211,7 @@ export function exerciseSheet(id) {
   const top = {}; for (const s of sets.filter(isWork)) if (!top[s.reps] || loadOf(s.kg, o) > loadOf(top[s.reps].kg, o)) top[s.reps] = s;
   sheet(id, html`<p class="say">${MUSCLES[e.m] ?? 'Other'}${e.m2.length ? `, with ${e.m2.map(m => MUSCLES[m].toLowerCase()).join(', ')}` : ''}. ${EQUIPMENT[e.eq] ?? ''}.</p>${e.cue ? html`<div><h3>How to</h3><p class="say">${e.cue}</p></div>` : ''}
     ${past.length ? html`<div class="fourths" style="grid-template-columns:repeat(3,1fr)"><div><b>${S.cfg.hide.kg && o.bw ? '–' : n(toUnit(r.kg), 1)}</b><small>heaviest ${unit()}${o.bw ? ', with body' : ''}</small></div><div><b>${r.e1 && !(S.cfg.hide.kg && o.bw) ? n(toUnit(r.e1), 0) : '–'}</b><small>estimated max</small></div><div><b>${past.length}</b><small>sessions</small></div></div>` : html`<p class="empty">No sets yet. Your best numbers will show here.</p>`}
-    ${best.length > 1 ? html`<div><h3>Estimated max, ${unit()}</h3>${timeChart({ from: best[0].day, to: best.at(-1).day, lines: [{ name: 'Estimated max', color: 'var(--train)', points: best }], fmt: v => n(v, 0), label: `Estimated one-rep max for ${id} over time` })}</div>` : ''}
+    ${best.length > 1 && !(S.cfg.hide.kg && o.bw) ? html`<div><h3>Estimated max, ${unit()}</h3>${timeChart({ from: best[0].day, to: best.at(-1).day, lines: [{ name: 'Estimated max', color: 'var(--train)', points: best }], fmt: v => n(v, 0), label: `Estimated one-rep max for ${id} over time` })}</div>` : ''}
     ${Object.keys(top).length ? html`<div><h3>Best at each rep count</h3><p class="say">${Object.entries(top).map(([k, s]) => `${k} reps: ${showKg(s, e)}`).join(', ')}</p></div>` : ''}
     ${past.length ? html`<div><h3>Past sessions</h3><div class="list">${past.slice(0, 12).map(p => html`<div class="row"><span class="grow">${p.sets.filter(isWork).map(s => setText(s, e)).join(', ')}<small>${nice(p.w.day)}</small></span></div>`)}</div></div>` : ''}
     ${S.cfg.notes[id] ? html`<p class="say">Note: ${S.cfg.notes[id]}</p>` : ''}${e.mine ? html`<button class="btn quiet bad" data-do="delex" data-id="${id}">Delete this exercise</button>` : ''}`);
